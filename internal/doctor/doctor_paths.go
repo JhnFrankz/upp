@@ -285,27 +285,11 @@ func isToolSupportedOnPlatform(name string, tCfg config.ToolConfig, isCustom boo
 	if currentOS == "" {
 		return true
 	}
-	canonOS := currentOS
-	if norm, err := platform.NormalizeOS(currentOS); err == nil {
-		canonOS = norm
-	}
-
 	toolPlatforms := tCfg.Platforms
 	if len(toolPlatforms) == 0 && !isCustom {
 		toolPlatforms = catalog.PlatformsFor(name)
 	}
-	if len(toolPlatforms) == 0 {
-		return true
-	}
-	for _, p := range toolPlatforms {
-		if p == canonOS || p == currentOS {
-			return true
-		}
-		if norm, err := platform.NormalizeOS(p); err == nil && norm == canonOS {
-			return true
-		}
-	}
-	return false
+	return platform.SupportsPlatform(toolPlatforms, currentOS)
 }
 
 func lookupToolPaths(deps DoctorDeps, name string) []string {

@@ -15,7 +15,7 @@ import (
 // check command.
 //
 // Authorization must NOT drop adapters from the check list: the sequential
-// update path indexes outcomes by filtered-adapter position (update.go:231) and
+// update path indexes outcomes by filtered-adapter position (update_flow.go) and
 // the interactive board indexes its labels the same way, so a shorter list
 // desynchronizes both. Neutralizing Check keeps length and order intact.
 type unconsentedCheckAdapter struct {

@@ -167,14 +167,14 @@ func TestDoctorIcon(t *testing.T) {
 	}
 
 	rColor := NewRendererForced(&buf, true, false, false, false)
-	if got := rColor.doctorIcon(DiagnosticSeverityOK); got != doctorIconOKColor {
-		t.Errorf("doctorIcon color OK = %q, want %q", got, doctorIconOKColor)
+	if got, want := rColor.doctorIcon(DiagnosticSeverityOK), "\033[32m[✓]\033[0m"; got != want {
+		t.Errorf("doctorIcon color OK = %q, want %q", got, want)
 	}
-	if got := rColor.doctorIcon(DiagnosticSeverityWarn); got != doctorIconWarnColor {
-		t.Errorf("doctorIcon color Warn = %q, want %q", got, doctorIconWarnColor)
+	if got, want := rColor.doctorIcon(DiagnosticSeverityWarn), "\033[33m[!]\033[0m"; got != want {
+		t.Errorf("doctorIcon color Warn = %q, want %q", got, want)
 	}
-	if got := rColor.doctorIcon(DiagnosticSeverityError); got != doctorIconErrorColor {
-		t.Errorf("doctorIcon color Error = %q, want %q", got, doctorIconErrorColor)
+	if got, want := rColor.doctorIcon(DiagnosticSeverityError), "\033[31m[✗]\033[0m"; got != want {
+		t.Errorf("doctorIcon color Error = %q, want %q", got, want)
 	}
 	if got := rColor.doctorIcon(DiagnosticSeverity(999)); got != doctorIconUnknown {
 		t.Errorf("doctorIcon color unknown = %q, want %q", got, doctorIconUnknown)

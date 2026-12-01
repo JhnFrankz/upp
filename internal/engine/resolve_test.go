@@ -567,17 +567,17 @@ func TestResolve_EdgeCases(t *testing.T) {
 }
 
 func TestAdapters_UnnormalizedOSResolution(t *testing.T) {
-	darwinAdapters := adapters.AdaptersForPlatform("darwin")
-	if len(darwinAdapters) == 0 {
-		t.Error("expected non-empty adapters for unnormalized OS 'darwin'")
+	darwinAdapters, err := adapters.ResolveAdapters(nil, "darwin")
+	if err != nil || len(darwinAdapters) == 0 {
+		t.Errorf("expected non-empty adapters for unnormalized OS 'darwin', got (%d, %v)", len(darwinAdapters), err)
 	}
-	darwinUpper := adapters.AdaptersForPlatform("DARWIN")
-	if len(darwinUpper) == 0 {
-		t.Error("expected non-empty adapters for unnormalized OS 'DARWIN'")
+	darwinUpper, err := adapters.ResolveAdapters(nil, "DARWIN")
+	if err != nil || len(darwinUpper) == 0 {
+		t.Errorf("expected non-empty adapters for unnormalized OS 'DARWIN', got (%d, %v)", len(darwinUpper), err)
 	}
-	linuxUpper := adapters.AdaptersForPlatform("Linux")
-	if len(linuxUpper) == 0 {
-		t.Error("expected non-empty adapters for unnormalized OS 'Linux'")
+	linuxUpper, err := adapters.ResolveAdapters(nil, "Linux")
+	if err != nil || len(linuxUpper) == 0 {
+		t.Errorf("expected non-empty adapters for unnormalized OS 'Linux', got (%d, %v)", len(linuxUpper), err)
 	}
 
 	ghDarwin := adapters.ResolveOwner("gh", "darwin")

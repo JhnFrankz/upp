@@ -48,13 +48,9 @@ func CommandUsesSudo(command string) bool {
 	return reSudoWord.MatchString(command)
 }
 
-// EnsureSudoAuth pre-authenticates sudo credentials on the foreground TTY
-// before spawning a Setpgid background-pgrp child, preventing SIGTTIN hangs.
-func EnsureSudoAuth(ctx context.Context) error {
-	return EnsureSudoAuthForOS(ctx, runtimeGOOSFn())
-}
-
-// EnsureSudoAuthForOS behaves like EnsureSudoAuth for the specified OS name.
+// EnsureSudoAuthForOS pre-authenticates sudo credentials on the foreground TTY
+// for the specified OS name before spawning a Setpgid background-pgrp child,
+// preventing SIGTTIN hangs.
 func EnsureSudoAuthForOS(ctx context.Context, goos string) error {
 	if goos == "windows" || !stdinIsTerminalFn() {
 		return nil

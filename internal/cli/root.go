@@ -61,7 +61,7 @@ func runDashboard(gf *GlobalFlags, version string, w io.Writer, deps dashboardDe
 	for _, name := range names {
 		officialSet[name] = true
 		tCfg, ok := cfg.Tools[name]
-		if !ok || (tCfg.Enabled && dashboardSupportsPlatform(tCfg.Platforms, p.OS)) {
+		if !ok || (tCfg.Enabled && platform.SupportsPlatform(tCfg.Platforms, p.OS)) {
 			enabledCount++
 		}
 	}
@@ -72,7 +72,7 @@ func runDashboard(gf *GlobalFlags, version string, w io.Writer, deps dashboardDe
 			continue
 		}
 		tCfg, ok := cfg.Tools[name]
-		if ok && !dashboardSupportsPlatform(tCfg.Platforms, p.OS) {
+		if ok && !platform.SupportsPlatform(tCfg.Platforms, p.OS) {
 			continue
 		}
 		totalAvailable++
@@ -89,23 +89,4 @@ func runDashboard(gf *GlobalFlags, version string, w io.Writer, deps dashboardDe
 	})
 
 	return nil
-}
-
-func dashboardSupportsPlatform(platforms []string, currentOS string) bool {
-	if len(platforms) == 0 || currentOS == "" || currentOS == "unknown" {
-		return true
-	}
-	canonOS := currentOS
-	if norm, err := platform.NormalizeOS(currentOS); err == nil {
-		canonOS = norm
-	}
-	for _, p := range platforms {
-		if p == canonOS || p == currentOS {
-			return true
-		}
-		if norm, err := platform.NormalizeOS(p); err == nil && norm == canonOS {
-			return true
-		}
-	}
-	return false
 }

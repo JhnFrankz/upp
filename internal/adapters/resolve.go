@@ -33,29 +33,6 @@ func currentProvider() Provider {
 	return globalProvider
 }
 
-// AdaptersForPlatform returns platform adapters using the registered provider, or nil.
-// It normalizes the OS identifier (e.g. "darwin" -> "macos") while falling back to
-// the raw input if the provider uses custom keys.
-func AdaptersForPlatform(osName string) []Adapter {
-	providerMu.RLock()
-	p := globalProvider
-	providerMu.RUnlock()
-	if p == nil {
-		return nil
-	}
-	canonOS := osName
-	if norm, err := platform.NormalizeOS(osName); err == nil {
-		canonOS = norm
-	}
-	if list := p.AdaptersForPlatform(canonOS); len(list) > 0 {
-		return list
-	}
-	if canonOS != osName {
-		return p.AdaptersForPlatform(osName)
-	}
-	return nil
-}
-
 // AdapterByName returns an adapter by tool ID using the registered provider, or nil.
 func AdapterByName(name string) Adapter {
 	providerMu.RLock()
@@ -127,7 +104,7 @@ func resolveAdaptersWithProvider(cfg *config.Config, osName string, provider Pro
 			if !exists {
 				toolCfg, exists = cfg.Tools[a.Name()]
 			}
-			if exists && !toolCfg.Enabled {
+			if exists && (!toolCfg.Enabled || !platform.SupportsPlatform(toolCfg.Platforms, osName)) {
 				continue
 			}
 		}
@@ -144,7 +121,7 @@ func resolveAdaptersWithProvider(cfg *config.Config, osName string, provider Pro
 		for _, id := range customIDs {
 			custom := cfg.Custom[id]
 			if cfg.Tools != nil {
-				if toolCfg, exists := cfg.Tools[id]; exists && !toolCfg.Enabled {
+				if toolCfg, exists := cfg.Tools[id]; exists && (!toolCfg.Enabled || !platform.SupportsPlatform(toolCfg.Platforms, osName)) {
 					continue
 				}
 			}
@@ -153,7 +130,7 @@ func resolveAdaptersWithProvider(cfg *config.Config, osName string, provider Pro
 			if custom.Manager != "" {
 				managerDisabled := false
 				if cfg.Tools != nil {
-					if toolCfg, exists := cfg.Tools[custom.Manager]; exists && !toolCfg.Enabled {
+					if toolCfg, exists := cfg.Tools[custom.Manager]; exists && (!toolCfg.Enabled || !platform.SupportsPlatform(toolCfg.Platforms, osName)) {
 						managerDisabled = true
 					}
 				}

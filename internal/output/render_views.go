@@ -29,26 +29,6 @@ type TargetItem struct {
 	Exists bool
 }
 
-// ListPresenter defines the contract for rendering tool listing views.
-type ListPresenter interface {
-	ListTools(groups []Group)
-	NoToolsConfigured()
-	NoToolsMatchFilter(filter string)
-}
-
-// DashboardPresenter defines the contract for rendering welcome dashboard views.
-type DashboardPresenter interface {
-	Dashboard(data DashboardData)
-	DashboardNoConfig(version, platform string)
-}
-
-// InitPresenter defines the contract for rendering initialization wizard steps.
-type InitPresenter interface {
-	InitHeader()
-	InitDetected(name string)
-	InitConfigGenerated(path string)
-}
-
 // SelfUpdatePresenter defines the contract for rendering self-update prompts and status.
 type SelfUpdatePresenter interface {
 	SelfUpdatePrompt(current, latest, target string)
@@ -67,22 +47,9 @@ type UninstallPresenter interface {
 	UninstallDone()
 }
 
-// ViewPresenter aggregates all command view presentation interfaces.
-type ViewPresenter interface {
-	ListPresenter
-	DashboardPresenter
-	InitPresenter
-	SelfUpdatePresenter
-	UninstallPresenter
-}
-
 var (
-	_ ListPresenter       = (*Renderer)(nil)
-	_ DashboardPresenter  = (*Renderer)(nil)
-	_ InitPresenter       = (*Renderer)(nil)
 	_ SelfUpdatePresenter = (*Renderer)(nil)
 	_ UninstallPresenter  = (*Renderer)(nil)
-	_ ViewPresenter       = (*Renderer)(nil)
 )
 
 // --- List output ---

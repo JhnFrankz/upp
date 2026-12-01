@@ -3019,3 +3019,73 @@ func TestRunUpdateSequential_ProgressUsesPlannedCount(t *testing.T) {
 		t.Errorf("progress counter must not use filteredAdapters length (3), got:\n%s", out)
 	}
 }
+
+func TestRunInteractive_EmptyAdaptersGuard(t *testing.T) {
+	tests := []struct {
+		name       string
+		only       string
+		wantSubstr string
+	}{
+		{
+			name:       "nonexistent only filter",
+			only:       "nonexistent",
+			wantSubstr: "no tools match",
+		},
+		{
+			name:       "zero configured tools",
+			only:       "",
+			wantSubstr: "no tools configured",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			r := output.NewRendererForced(&buf, false, false, false, false)
+			eng := engine.New(nil, platform.OSLinux)
+			sess := NewUpdateSession(context.Background(), &GlobalFlags{Only: tt.only}, &UpdateFlags{}, r, eng, nil, platform.OSLinux, nil, &buf)
+
+			if err := sess.RunInteractive(nil); err != nil {
+				t.Fatalf("RunInteractive(nil) error = %v", err)
+			}
+			out := buf.String()
+			if !strings.Contains(out, tt.wantSubstr) {
+				t.Errorf("output = %q, want substring %q", out, tt.wantSubstr)
+			}
+			if strings.Contains(out, "All tools not installed") {
+				t.Errorf("output must not print misleading 'All tools not installed', got %q", out)
+			}
+		})
+	}
+}
+
+func TestOutcomeToToolResult_VersionFormatting(t *testing.T) {
+	tests := []struct {
+		name    string
+		current string
+		latest  string
+		want    string
+	}{
+		{name: "distinct versions", current: "1.0.0", latest: "2.0.0", want: "1.0.0 → 2.0.0"},
+		{name: "missing latest", current: "1.0.0", latest: "", want: "1.0.0"},
+		{name: "equal versions", current: "1.0.0", latest: "1.0.0", want: "1.0.0"},
+		{name: "both empty", current: "", latest: "", want: "update available"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			oc := &engine.CheckOutcome{
+				ToolID:         "mytool",
+				ToolName:       "MyTool",
+				Status:         engine.StatusAvailable,
+				CurrentVersion: tt.current,
+				LatestVersion:  tt.latest,
+			}
+			got := outcomeToToolResult(oc)
+			if got.Status != output.StatusAvailable {
+				t.Fatalf("Status = %v, want StatusAvailable", got.Status)
+			}
+			if got.Version != tt.want {
+				t.Errorf("Version = %q, want %q", got.Version, tt.want)
+			}
+		})
+	}
+}

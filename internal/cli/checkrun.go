@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"fmt"
-
 	"github.com/JhnFrankz/upp/internal/adapters"
 	"github.com/JhnFrankz/upp/internal/engine"
 	"github.com/JhnFrankz/upp/internal/output"
@@ -23,7 +21,7 @@ func outcomeToToolResult(oc *engine.CheckOutcome) output.ToolResult {
 	switch oc.Status {
 	case engine.StatusAvailable:
 		res.Status = output.StatusAvailable
-		res.Version = fmt.Sprintf("%s → %s", oc.CurrentVersion, oc.LatestVersion)
+		res.Version = formatSelectorVersion(oc.CurrentVersion, oc.LatestVersion)
 	case engine.StatusCurrent:
 		res.Status = output.StatusCurrent
 		res.Version = oc.CurrentVersion

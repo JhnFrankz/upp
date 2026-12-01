@@ -92,12 +92,3 @@ func PrepareCheckAdapters(adapterList []adapters.Adapter, osName string, allAdap
 	}
 	return result
 }
-
-// PrepareCheckAdapters wraps owned tools whose managers provide a PackageChecker,
-// using the engine's configured OS and adapter list.
-func (e *Engine) PrepareCheckAdapters(adapterList []adapters.Adapter) []adapters.Adapter {
-	if all := e.allAdapters(); len(all) > 0 || e.adapters != nil {
-		return PrepareCheckAdapters(adapterList, e.osName, all)
-	}
-	return PrepareCheckAdapters(adapterList, e.osName)
-}

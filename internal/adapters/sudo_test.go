@@ -74,7 +74,7 @@ func TestEnsureSudoAuth(t *testing.T) {
 			called++
 			return nil
 		}
-		if err := EnsureSudoAuth(context.Background()); err != nil {
+		if err := EnsureSudoAuthForOS(context.Background(), runtimeGOOSFn()); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 		if called != 1 {
@@ -88,7 +88,7 @@ func TestEnsureSudoAuth(t *testing.T) {
 		sudoInteractiveAuthFn = func(ctx context.Context) error {
 			return authErr
 		}
-		err := EnsureSudoAuth(context.Background())
+		err := EnsureSudoAuthForOS(context.Background(), runtimeGOOSFn())
 		if !errors.Is(err, authErr) {
 			t.Fatalf("err = %v, want errors.Is(authErr)", err)
 		}
@@ -101,7 +101,7 @@ func TestEnsureSudoAuth(t *testing.T) {
 			called++
 			return errors.New("should not be called")
 		}
-		if err := EnsureSudoAuth(context.Background()); err != nil {
+		if err := EnsureSudoAuthForOS(context.Background(), runtimeGOOSFn()); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 		if called != 0 {

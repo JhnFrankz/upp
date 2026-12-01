@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/JhnFrankz/upp/internal/adapters"
 )
 
 // fakeResult is the canned output of a mocked command.
@@ -48,6 +50,14 @@ func resetLinuxManagerCache() {
 	wingetUpgradeQuery.invalidate()
 	scoopStatusQuery.invalidate()
 	resetBrewOutdatedCache()
+}
+
+func resetGoOwnerCache() {
+	goLinuxOwnerMu.Lock()
+	cachedGoToolInfoOK = false
+	cachedGoToolInfo = adapters.ToolInfo{}
+	cachedGoToolInfoPath = ""
+	goLinuxOwnerMu.Unlock()
 }
 
 // setExecFakes swaps the package exec seam variables (runCmdFn,
