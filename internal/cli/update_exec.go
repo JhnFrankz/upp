@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 
 	"github.com/JhnFrankz/upp/internal/adapters"
@@ -200,17 +199,6 @@ func (s *UpdateSession) ExecutePlannedUpdate(p engine.PlannedUpdate, a adapters.
 		Error:  engine.TimeoutErr(p.ToolName, "update", errMsg),
 		Stderr: errStderr,
 	}
-}
-
-// executePlannedUpdate is a legacy adapter function wrapping UpdateSession.ExecutePlannedUpdate
-// to preserve 100% backward compatibility with internal test suites.
-func executePlannedUpdate(ctx context.Context, gf *GlobalFlags, p engine.PlannedUpdate, a adapters.Adapter, index, total int, r *output.Renderer, osName string, in io.Reader, out io.Writer, allAdapters ...[]adapters.Adapter) output.ToolResult {
-	var all []adapters.Adapter
-	if len(allAdapters) > 0 && allAdapters[0] != nil {
-		all = allAdapters[0]
-	}
-	sess := NewUpdateSession(ctx, gf, nil, r, nil, all, osName, in, out)
-	return sess.ExecutePlannedUpdate(p, a, index, total)
 }
 
 // resolveOwnerByID looks up an owner adapter by ID directly from allAdapters (if provided).
