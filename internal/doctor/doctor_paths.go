@@ -144,7 +144,7 @@ func checkToolPaths(results []CheckResult, deps DoctorDeps) []CheckResult {
 		cfgErr error
 	)
 	if deps.LoadConfig != nil {
-		cfg, cfgErr = deps.LoadConfig()
+		cfg, _, cfgErr = deps.LoadConfig()
 		if cfgErr == nil && cfg != nil {
 			initCap += len(cfg.Tools) + len(cfg.Custom)
 		}

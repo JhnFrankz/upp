@@ -38,12 +38,12 @@ func TestRunDashboard_WithConfig(t *testing.T) {
 	gf := &GlobalFlags{}
 	deps := dashboardDeps{
 		configExists: func() bool { return true },
-		loadConfig: func() (*config.Config, error) {
+		loadConfig: func() (*config.Config, []string, error) {
 			cfg := config.DefaultConfig()
 			cfg.Tools["apt"] = config.ToolConfig{Enabled: true}
 			cfg.Tools["npm"] = config.ToolConfig{Enabled: false}
 			cfg.Custom["custom1"] = config.CustomTool{Command: "echo update"}
-			return cfg, nil
+			return cfg, nil, nil
 		},
 		detectPlatform: func() (platform.Platform, error) {
 			return platform.Platform{OS: "linux", Arch: "amd64"}, nil
@@ -75,8 +75,8 @@ func TestRunDashboard_QuietSuppresses(t *testing.T) {
 	gf := &GlobalFlags{Quiet: true}
 	deps := dashboardDeps{
 		configExists: func() bool { return true },
-		loadConfig: func() (*config.Config, error) {
-			return config.DefaultConfig(), nil
+		loadConfig: func() (*config.Config, []string, error) {
+			return config.DefaultConfig(), nil, nil
 		},
 		detectPlatform: func() (platform.Platform, error) {
 			return platform.Platform{OS: "linux", Arch: "amd64"}, nil
@@ -98,7 +98,7 @@ func TestRunDashboard_CustomToolDisabledAndNoDoubleCount(t *testing.T) {
 	gf := &GlobalFlags{}
 	deps := dashboardDeps{
 		configExists: func() bool { return true },
-		loadConfig: func() (*config.Config, error) {
+		loadConfig: func() (*config.Config, []string, error) {
 			cfg := config.DefaultConfig()
 			// Explicitly disable all official linux tools except apt
 			for _, name := range []string{"brew", "pacman", "nvm", "npm", "pnpm", "bun", "uv", "gh", "docker", "go", "opencode"} {
@@ -116,7 +116,7 @@ func TestRunDashboard_CustomToolDisabledAndNoDoubleCount(t *testing.T) {
 			// Custom tool 4: restricted to macos only (must not count as available or enabled on linux)
 			cfg.Custom["custom-macos"] = config.CustomTool{Command: "echo 4"}
 			cfg.Tools["custom-macos"] = config.ToolConfig{Enabled: true, Platforms: []string{"darwin"}}
-			return cfg, nil
+			return cfg, nil, nil
 		},
 		detectPlatform: func() (platform.Platform, error) {
 			return platform.Platform{OS: "linux", Arch: "amd64"}, nil

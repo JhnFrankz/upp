@@ -554,7 +554,7 @@ func TestComplexConfigRoundTrip(t *testing.T) {
 		t.Fatalf("Save: %v", err)
 	}
 
-	loaded, err := config.Load()
+	loaded, _, err := config.Load()
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -683,7 +683,7 @@ func TestConfigVersion_InvalidVersions(t *testing.T) {
 				Tools:    make(map[string]config.ToolConfig),
 				Custom:   make(map[string]config.CustomTool),
 			}
-			err := config.Validate(cfg)
+			_, err := config.Validate(cfg)
 			if (err != nil) != tt.wantErr {
 				t.Errorf("Validate(version=%d) error = %v, wantErr %v", tt.version, err, tt.wantErr)
 			}
@@ -703,7 +703,7 @@ func TestCustomTool_MissingCommand(t *testing.T) {
 		},
 	}
 
-	err := config.Validate(cfg)
+	_, err := config.Validate(cfg)
 	if err == nil {
 		t.Error("Validate should fail with empty custom tool command")
 	}

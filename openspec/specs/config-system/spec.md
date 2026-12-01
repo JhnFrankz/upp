@@ -68,10 +68,12 @@ The system MUST provide sensible defaults for all settings. Defaults MUST be app
 
 ### Requirement: Config Validation
 
-The system MUST validate config on load. Validation MUST check: TOML syntax, required fields, platform compatibility of tools, and custom tool format.
+The system MUST validate config on load. Validation MUST check: TOML syntax, required fields, platform compatibility of tools, and custom tool format. Non-fatal validation warnings (such as an unknown `manager` on a custom tool) MUST be returned as data to the caller rather than written directly to `os.Stderr`: CLI commands (`upp`, `upp list`, `upp update`) render them to stderr via `output.Renderer.Warning`, and `upp doctor` reports them as `SeverityWarn` on the `Config File` check.
 
 | Scenario | GIVEN | WHEN | THEN |
 |----------|-------|------|------|
 | Valid config | Correct syntax and fields | Load | Success |
 | Unknown tool | Config references non-existent tool | Load | Warning, tool ignored |
 | Platform mismatch | Linux-only tool enabled on macOS | Load | Warning, tool disabled |
+| Unknown manager in CLI | Custom tool declares `manager="bogus"` | `upp`, `upp list`, or `upp update` | Warning rendered on stderr via `Renderer.Warning` |
+| Unknown manager in doctor | Custom tool declares `manager="bogus"` | `upp doctor` | `Config File` check reports `SeverityWarn` with warnings in `Detail` |

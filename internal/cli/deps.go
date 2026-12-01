@@ -8,6 +8,7 @@ import (
 	"github.com/JhnFrankz/upp/internal/config"
 	"github.com/JhnFrankz/upp/internal/engine"
 	"github.com/JhnFrankz/upp/internal/lock"
+	"github.com/JhnFrankz/upp/internal/output"
 	"github.com/JhnFrankz/upp/internal/platform"
 )
 
@@ -72,10 +73,11 @@ func resolveSessionAdapters(
 	buildAdapterList func(*config.Config, string) []adapters.Adapter,
 	errOut io.Writer,
 ) (resolvedSession, error) {
-	cfg, err := config.Load()
+	cfg, warnings, err := config.Load()
 	if err != nil {
 		return resolvedSession{}, fmt.Errorf("cannot load config: %w", err)
 	}
+	renderConfigWarnings(errOut, warnings)
 
 	p, err := platform.Detect()
 	if err != nil {
@@ -110,4 +112,19 @@ func resolveSessionAdapters(
 		filteredAdapters: filteredAdapters,
 		onlyList:         onlyList,
 	}, nil
+}
+
+// renderConfigWarnings writes non-fatal config validation warnings to errOut
+// using the standard Renderer.Warning format (always visible, ignoring --quiet).
+func renderConfigWarnings(errOut io.Writer, warnings []string) {
+	if len(warnings) == 0 {
+		return
+	}
+	if errOut == nil {
+		errOut = io.Discard
+	}
+	warn := output.NewRenderer(errOut, false)
+	for _, w := range warnings {
+		warn.Warning(w)
+	}
 }

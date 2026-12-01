@@ -3,9 +3,9 @@ package config
 
 import (
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"sync"
 
 	"github.com/BurntSushi/toml"
@@ -162,28 +162,31 @@ func Exists() bool {
 }
 
 // Load reads and parses the config file. Returns defaults if file doesn't exist.
-func Load() (*Config, error) {
+// Non-fatal validation warnings are returned to the caller for rendering; Load
+// never writes to a terminal stream itself.
+func Load() (*Config, []string, error) {
 	cfg := DefaultConfig()
 
 	path, err := ConfigPath()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
-		return cfg, nil // first run: use defaults
+		return cfg, nil, nil // first run: use defaults
 	}
 	if err != nil {
-		return nil, fmt.Errorf("cannot read config: %w", err)
+		return nil, nil, fmt.Errorf("cannot read config: %w", err)
 	}
 
 	if err := toml.Unmarshal(data, cfg); err != nil {
-		return nil, fmt.Errorf("invalid TOML in %s: %w", path, err)
+		return nil, nil, fmt.Errorf("invalid TOML in %s: %w", path, err)
 	}
 
-	if err := Validate(cfg, os.Stderr); err != nil {
-		return nil, err
+	warnings, err := Validate(cfg)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	// The file exists: merge platform catalog defaults for absent fields (D6).
@@ -191,7 +194,7 @@ func Load() (*Config, error) {
 	// run is determined by explicit file existence (config.Exists()).
 	ApplyDefaults(cfg)
 
-	return cfg, nil
+	return cfg, warnings, nil
 }
 
 // Save writes the config to disk atomically, creating directories as needed.
@@ -248,44 +251,48 @@ func Save(cfg *Config) error {
 //
 // It returns an error only for fatal structural problems. Non-fatal warnings
 // (e.g. an unknown custom-tool manager, which is ignored for forward
-// compatibility) are written to the optional warn writers, defaulting to
-// os.Stderr. The variadic form keeps existing single-arg callers working.
-func Validate(cfg *Config, warn ...io.Writer) error {
+// compatibility) are returned as data, sorted by tool ID, so the presentation
+// layer decides how to render them. Validate never writes to a terminal stream
+// and never mutates cfg (CQS).
+func Validate(cfg *Config) ([]string, error) {
 	if cfg == nil {
-		return fmt.Errorf("config is nil")
+		return nil, fmt.Errorf("config is nil")
 	}
 	if cfg.Version < 1 {
-		return fmt.Errorf("config version must be >= 1, got %d", cfg.Version)
-	}
-
-	w := io.Writer(os.Stderr)
-	if len(warn) > 0 && warn[0] != nil {
-		w = warn[0]
+		return nil, fmt.Errorf("config version must be >= 1, got %d", cfg.Version)
 	}
 
 	// Validate tools reference official catalog where possible
 	for id, tool := range cfg.Tools {
 		if tool.Enabled && !catalog.IsOfficial(id) && cfg.Custom[id].Command == "" {
-			return fmt.Errorf("tool %q is enabled but not official and has no custom command", id)
+			return nil, fmt.Errorf("tool %q is enabled but not official and has no custom command", id)
 		}
 	}
 
-	// Validate custom tools have required fields
-	for id, custom := range cfg.Custom {
+	// Validate custom tools have required fields. Iterate in sorted order so
+	// both the first fatal error and the warning list are deterministic.
+	ids := make([]string, 0, len(cfg.Custom))
+	for id := range cfg.Custom {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+
+	var warnings []string
+	for _, id := range ids {
+		custom := cfg.Custom[id]
 		if custom.Command == "" {
-			return fmt.Errorf("custom tool %q missing required 'command' field", id)
+			return nil, fmt.Errorf("custom tool %q missing required 'command' field", id)
 		}
 
 		// A custom tool MAY declare an owning manager (spec Config Format).
 		// A non-empty manager value naming something other than a known
 		// manager-kind official tool is IGNORED (the tool proceeds standalone)
-		// and a warning is emitted — forward-compatible. Empty is a valid
-		// "no manager" declaration. Validate is strictly read-only (CQS) and
-		// emits the warning without mutating the in-memory config struct.
+		// and a warning is returned — forward-compatible. Empty is a valid
+		// "no manager" declaration.
 		if custom.Manager != "" && !catalog.IsManager(custom.Manager) {
-			_, _ = fmt.Fprintf(w, "Warning: custom tool %q: unknown manager %q ignored; tool proceeds standalone\n", id, custom.Manager)
+			warnings = append(warnings, fmt.Sprintf("custom tool %q: unknown manager %q ignored; tool proceeds standalone", id, custom.Manager))
 		}
 	}
 
-	return nil
+	return warnings, nil
 }

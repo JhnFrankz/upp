@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"os"
 
 	"github.com/JhnFrankz/upp/internal/adapters/official"
 	"github.com/JhnFrankz/upp/internal/config"
@@ -12,8 +13,9 @@ import (
 
 type dashboardDeps struct {
 	configExists   func() bool
-	loadConfig     func() (*config.Config, error)
+	loadConfig     func() (*config.Config, []string, error)
 	detectPlatform func() (platform.Platform, error)
+	errOut         io.Writer
 }
 
 func runDashboard(gf *GlobalFlags, version string, w io.Writer, deps dashboardDeps) error {
@@ -25,6 +27,9 @@ func runDashboard(gf *GlobalFlags, version string, w io.Writer, deps dashboardDe
 	}
 	if deps.detectPlatform == nil {
 		deps.detectPlatform = platform.Detect
+	}
+	if deps.errOut == nil {
+		deps.errOut = os.Stderr
 	}
 
 	p, err := deps.detectPlatform()
@@ -39,10 +44,11 @@ func runDashboard(gf *GlobalFlags, version string, w io.Writer, deps dashboardDe
 		return nil
 	}
 
-	cfg, err := deps.loadConfig()
+	cfg, warnings, err := deps.loadConfig()
 	if err != nil {
 		return fmt.Errorf("cannot load config: %w", err)
 	}
+	renderConfigWarnings(deps.errOut, warnings)
 	if cfg == nil {
 		cfg = config.DefaultConfig()
 	}

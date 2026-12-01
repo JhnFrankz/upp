@@ -51,7 +51,7 @@ func checkStorageAndConfig(results []CheckResult, deps DoctorDeps) []CheckResult
 				FixHint:  "Remove directory or move config.toml inside.",
 			})
 		} else {
-			_, loadErr := deps.LoadConfig()
+			_, warnings, loadErr := deps.LoadConfig()
 			if loadErr != nil {
 				results = append(results, CheckResult{
 					Category: "Configuration & Storage",
@@ -60,6 +60,15 @@ func checkStorageAndConfig(results []CheckResult, deps DoctorDeps) []CheckResult
 					Message:  "Configuration file is invalid",
 					Detail:   loadErr.Error(),
 					FixHint:  fmt.Sprintf("Fix TOML syntax or structural errors in %s", cfgPath),
+				})
+			} else if len(warnings) > 0 {
+				results = append(results, CheckResult{
+					Category: "Configuration & Storage",
+					Name:     "Config File",
+					Status:   SeverityWarn,
+					Message:  "Configuration file is valid with warnings",
+					Detail:   cfgPath + "\n" + strings.Join(warnings, "\n"),
+					FixHint:  fmt.Sprintf("Fix the ignored settings in %s (run with --verbose to list them)", cfgPath),
 				})
 			} else {
 				results = append(results, CheckResult{

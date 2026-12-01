@@ -32,7 +32,7 @@ func TestConfigVersion_Migration(t *testing.T) {
 				Tools:    make(map[string]ToolConfig),
 				Custom:   make(map[string]CustomTool),
 			}
-			err := Validate(cfg)
+			_, err := Validate(cfg)
 			if (err != nil) != tt.wantErr {
 				t.Errorf("Validate(version=%d) error = %v, wantErr %v", tt.version, err, tt.wantErr)
 			}
@@ -60,7 +60,7 @@ func TestConfigVersion_PreservedOnLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	loaded, err := Load()
+	loaded, _, err := Load()
 	if err != nil {
 		t.Fatalf("Load() error: %v", err)
 	}
@@ -82,7 +82,7 @@ func TestValidate_EnabledToolNotOfficialNoCustom(t *testing.T) {
 		Custom: make(map[string]CustomTool),
 	}
 
-	err := Validate(cfg)
+	_, err := Validate(cfg)
 	if err == nil {
 		t.Error("Validate() should error for enabled non-official tool without custom command")
 	}
@@ -100,7 +100,7 @@ func TestValidate_EnabledToolWithCustomCommand(t *testing.T) {
 		},
 	}
 
-	err := Validate(cfg)
+	_, err := Validate(cfg)
 	if err != nil {
 		t.Errorf("Validate() should not error for enabled tool with custom command: %v", err)
 	}
@@ -116,7 +116,7 @@ func TestValidate_CustomToolMissingCommand(t *testing.T) {
 		},
 	}
 
-	err := Validate(cfg)
+	_, err := Validate(cfg)
 	if err == nil {
 		t.Error("Validate() should error for custom tool with empty command")
 	}
@@ -137,7 +137,7 @@ func TestValidate_MultipleTools(t *testing.T) {
 		},
 	}
 
-	err := Validate(cfg)
+	_, err := Validate(cfg)
 	if err != nil {
 		t.Errorf("Validate() should not error: %v", err)
 	}
@@ -157,7 +157,7 @@ func TestSaveAndLoad_RoundTrip(t *testing.T) {
 		t.Fatalf("Save: %v", err)
 	}
 
-	loaded, err := Load()
+	loaded, _, err := Load()
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -194,7 +194,7 @@ func TestLoad_InvalidTOML(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := Load()
+	_, _, err := Load()
 	if err == nil {
 		t.Error("Load() should error on invalid TOML")
 	}
@@ -204,7 +204,7 @@ func TestLoad_MissingFile(t *testing.T) {
 	tmpDir := t.TempDir()
 	testConfigDir(t, tmpDir)
 
-	cfg, err := Load()
+	cfg, _, err := Load()
 	if err != nil {
 		t.Fatalf("Load() on missing file should not error: %v", err)
 	}
@@ -322,7 +322,7 @@ func TestValidate_DisabledToolNotChecked(t *testing.T) {
 		Custom: make(map[string]CustomTool),
 	}
 
-	err := Validate(cfg)
+	_, err := Validate(cfg)
 	if err != nil {
 		t.Errorf("Validate() should not error for disabled non-official tool: %v", err)
 	}
