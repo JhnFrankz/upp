@@ -176,6 +176,14 @@ func (s *UpdateSession) RunInteractive(filteredAdapters []adapters.Adapter) erro
 		return fmt.Errorf("update session is nil")
 	}
 	s.ensureDefaults()
+	if len(filteredAdapters) == 0 {
+		if len(ParseFilter(s.GlobalFlags.Only)) > 0 {
+			s.Renderer.NoToolsMatchFilter(s.GlobalFlags.Only)
+		} else {
+			s.Renderer.NoToolsConfigured()
+		}
+		return nil
+	}
 	if err := s.Ctx.Err(); err != nil {
 		return err
 	}
@@ -193,11 +201,14 @@ func (s *UpdateSession) RunInteractive(filteredAdapters []adapters.Adapter) erro
 	}
 	board := output.NewCheckBoard(s.Out, s.Renderer.Color(), names)
 	board.Start()
-	outcomes, _ := s.Engine.Check(s.Ctx, checkAdapters, func(prog engine.CheckProgress) {
+	outcomes, checkErr := s.Engine.Check(s.Ctx, checkAdapters, func(prog engine.CheckProgress) {
 		board.Complete(prog.Index, outcomeToToolResult(&prog.Outcome))
 	})
 	board.Finish()
 
+	if checkErr != nil {
+		return checkErr
+	}
 	if err := s.Ctx.Err(); err != nil {
 		return err
 	}

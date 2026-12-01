@@ -115,3 +115,29 @@ func TestDetectConsistency(t *testing.T) {
 		t.Errorf("Arch inconsistent: %q vs %q", p1.Arch, p2.Arch)
 	}
 }
+
+func TestSupportsPlatform(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		platforms []string
+		currentOS string
+		want      bool
+	}{
+		{name: "empty platforms", platforms: nil, currentOS: "linux", want: true},
+		{name: "empty currentOS", platforms: []string{"macos"}, currentOS: "", want: true},
+		{name: "unknown currentOS", platforms: []string{"macos"}, currentOS: "unknown", want: true},
+		{name: "exact match", platforms: []string{"linux", "macos"}, currentOS: "linux", want: true},
+		{name: "alias darwin to macos", platforms: []string{"macos"}, currentOS: "darwin", want: true},
+		{name: "alias macos to darwin", platforms: []string{"darwin"}, currentOS: "macos", want: true},
+		{name: "mismatch", platforms: []string{"macos", "windows"}, currentOS: "linux", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := SupportsPlatform(tt.platforms, tt.currentOS); got != tt.want {
+				t.Errorf("SupportsPlatform(%v, %q) = %v, want %v", tt.platforms, tt.currentOS, got, tt.want)
+			}
+		})
+	}
+}

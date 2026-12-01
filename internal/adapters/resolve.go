@@ -127,7 +127,7 @@ func resolveAdaptersWithProvider(cfg *config.Config, osName string, provider Pro
 			if !exists {
 				toolCfg, exists = cfg.Tools[a.Name()]
 			}
-			if exists && !toolCfg.Enabled {
+			if exists && (!toolCfg.Enabled || !platform.SupportsPlatform(toolCfg.Platforms, osName)) {
 				continue
 			}
 		}
@@ -144,7 +144,7 @@ func resolveAdaptersWithProvider(cfg *config.Config, osName string, provider Pro
 		for _, id := range customIDs {
 			custom := cfg.Custom[id]
 			if cfg.Tools != nil {
-				if toolCfg, exists := cfg.Tools[id]; exists && !toolCfg.Enabled {
+				if toolCfg, exists := cfg.Tools[id]; exists && (!toolCfg.Enabled || !platform.SupportsPlatform(toolCfg.Platforms, osName)) {
 					continue
 				}
 			}
@@ -153,7 +153,7 @@ func resolveAdaptersWithProvider(cfg *config.Config, osName string, provider Pro
 			if custom.Manager != "" {
 				managerDisabled := false
 				if cfg.Tools != nil {
-					if toolCfg, exists := cfg.Tools[custom.Manager]; exists && !toolCfg.Enabled {
+					if toolCfg, exists := cfg.Tools[custom.Manager]; exists && (!toolCfg.Enabled || !platform.SupportsPlatform(toolCfg.Platforms, osName)) {
 						managerDisabled = true
 					}
 				}

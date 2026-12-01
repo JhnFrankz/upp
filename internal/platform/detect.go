@@ -84,3 +84,25 @@ func Detect() (Platform, error) {
 		Arch: NormalizeArch(runtime.GOARCH),
 	}, nil
 }
+
+// SupportsPlatform reports whether currentOS is permitted by platforms.
+// Empty platforms, empty currentOS, or "unknown" currentOS are treated as
+// unrestricted so callers fall back safely.
+func SupportsPlatform(platforms []string, currentOS string) bool {
+	if len(platforms) == 0 || currentOS == "" || currentOS == "unknown" {
+		return true
+	}
+	canonOS := currentOS
+	if norm, err := NormalizeOS(currentOS); err == nil {
+		canonOS = norm
+	}
+	for _, p := range platforms {
+		if p == canonOS || p == currentOS {
+			return true
+		}
+		if norm, err := NormalizeOS(p); err == nil && norm == canonOS {
+			return true
+		}
+	}
+	return false
+}

@@ -352,3 +352,65 @@ func TestProviderConcurrency(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestResolveAdapters_RespectsToolConfigPlatforms(t *testing.T) {
+	prev := currentProvider()
+	t.Cleanup(func() { RegisterProvider(prev) })
+
+	npm := &mockAdapter{name: "npm", kind: KindTool, platforms: []string{"linux", "macos"}}
+	brew := &mockAdapter{name: "brew", kind: KindManager, platforms: []string{"macos"}}
+	RegisterProvider(&mockProvider{
+		adapters: []Adapter{npm, brew},
+		byName:   map[string]Adapter{"npm": npm, "brew": brew},
+	})
+
+	cfg := config.DefaultConfig()
+	cfg.Tools["npm"] = config.ToolConfig{Enabled: true, Platforms: []string{"macos"}}
+	cfg.Tools["brew"] = config.ToolConfig{Enabled: true, Platforms: []string{"macos"}}
+	cfg.Custom["winonly"] = config.CustomTool{Command: "winonly --up"}
+	cfg.Tools["winonly"] = config.ToolConfig{Enabled: true, Platforms: []string{"windows"}}
+	cfg.Custom["macmanaged"] = config.CustomTool{Command: "macmanaged --up", Manager: "brew"}
+	cfg.Tools["macmanaged"] = config.ToolConfig{Enabled: true, Platforms: []string{"linux", "macos"}}
+
+	// On linux: npm (macos-only) and winonly (windows-only) are excluded;
+	// macmanaged stays included as standalone because its brew manager is macos-only.
+	linuxList, err := ResolveAdapters(cfg, "linux")
+	if err != nil {
+		t.Fatalf("ResolveAdapters(linux) error = %v", err)
+	}
+	gotLinux := make(map[string]Adapter, len(linuxList))
+	for _, a := range linuxList {
+		gotLinux[a.Name()] = a
+	}
+	if _, ok := gotLinux["npm"]; ok {
+		t.Errorf("npm restricted to macos should be excluded on linux")
+	}
+	if _, ok := gotLinux["winonly"]; ok {
+		t.Errorf("winonly restricted to windows should be excluded on linux")
+	}
+	if a, ok := gotLinux["macmanaged"]; !ok {
+		t.Errorf("macmanaged supporting linux should be included on linux")
+	} else if len(a.Info().Manager) != 0 {
+		t.Errorf("macmanaged manager = %v on linux, want standalone (empty) when brew is restricted to macos", a.Info().Manager)
+	}
+
+	// On darwin (alias for macos): npm and brew are included, winonly is excluded,
+	// and macmanaged keeps its brew manager.
+	darwinList, err := ResolveAdapters(cfg, "darwin")
+	if err != nil {
+		t.Fatalf("ResolveAdapters(darwin) error = %v", err)
+	}
+	gotDarwin := make(map[string]Adapter, len(darwinList))
+	for _, a := range darwinList {
+		gotDarwin[a.Name()] = a
+	}
+	if _, ok := gotDarwin["npm"]; !ok {
+		t.Errorf("npm restricted to macos should be included on darwin")
+	}
+	if _, ok := gotDarwin["winonly"]; ok {
+		t.Errorf("winonly restricted to windows should be excluded on darwin")
+	}
+	if a, ok := gotDarwin["macmanaged"]; !ok || a.Info().Manager["macos"] != "brew" {
+		t.Errorf("macmanaged on darwin = %v (manager=%v), want manager[macos]=brew", ok, a.Info().Manager)
+	}
+}
