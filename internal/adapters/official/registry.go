@@ -44,12 +44,6 @@ var (
 	}
 )
 
-// AllAdapters returns every official adapter, regardless of platform.
-// The caller is responsible for filtering by platform if needed.
-func AllAdapters() []adapters.Adapter {
-	return append([]adapters.Adapter(nil), allAdapters...)
-}
-
 // ToolNamesForPlatform returns the slice of tool IDs supported on the given OS without heap allocations.
 func ToolNamesForPlatform(os string) []string {
 	return catalog.ToolNamesForPlatform(os)
@@ -113,23 +107,6 @@ func AdapterByName(id string) adapters.Adapter {
 	default:
 		return nil
 	}
-}
-
-// IsOfficial reports whether the given tool ID belongs to an official adapter.
-func IsOfficial(id string) bool {
-	return catalog.IsOfficial(id)
-}
-
-// IsManager reports whether the given tool ID belongs to a declared manager-kind
-// official adapter (apt, brew, pacman, winget, scoop).
-func IsManager(id string) bool {
-	return catalog.IsManager(id)
-}
-
-// PlatformsFor returns the slice of platform names supported by the official
-// adapter with the given tool ID, or nil if the tool is unknown.
-func PlatformsFor(id string) []string {
-	return catalog.PlatformsFor(id)
 }
 
 var (

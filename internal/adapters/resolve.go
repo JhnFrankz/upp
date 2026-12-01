@@ -33,29 +33,6 @@ func currentProvider() Provider {
 	return globalProvider
 }
 
-// AdaptersForPlatform returns platform adapters using the registered provider, or nil.
-// It normalizes the OS identifier (e.g. "darwin" -> "macos") while falling back to
-// the raw input if the provider uses custom keys.
-func AdaptersForPlatform(osName string) []Adapter {
-	providerMu.RLock()
-	p := globalProvider
-	providerMu.RUnlock()
-	if p == nil {
-		return nil
-	}
-	canonOS := osName
-	if norm, err := platform.NormalizeOS(osName); err == nil {
-		canonOS = norm
-	}
-	if list := p.AdaptersForPlatform(canonOS); len(list) > 0 {
-		return list
-	}
-	if canonOS != osName {
-		return p.AdaptersForPlatform(osName)
-	}
-	return nil
-}
-
 // AdapterByName returns an adapter by tool ID using the registered provider, or nil.
 func AdapterByName(name string) Adapter {
 	providerMu.RLock()

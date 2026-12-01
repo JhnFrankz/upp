@@ -54,11 +54,6 @@ func NewCheckboxSelector(w io.Writer, r io.Reader, opts []SelectOption) *Checkbo
 	return &CheckboxSelector{w: w, r: r, opts: opts}
 }
 
-// Run is RunContext with a background context.
-func (s *CheckboxSelector) Run() (SelectResult, error) {
-	return s.RunContext(context.Background())
-}
-
 const escSequenceWait = 25 * time.Millisecond
 
 type readByteMsg struct {

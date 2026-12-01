@@ -89,18 +89,18 @@ func TestProviderRegistrationAndHelpers(t *testing.T) {
 		t.Fatalf("currentProvider() = %v, want %v", got, p)
 	}
 
-	darwinAdapters := AdaptersForPlatform("darwin")
-	if len(darwinAdapters) != 1 || darwinAdapters[0].Name() != "brew" {
-		t.Errorf("AdaptersForPlatform(darwin) = %v, want [brew]", darwinAdapters)
+	darwinAdapters, err := ResolveAdapters(nil, "darwin")
+	if err != nil || len(darwinAdapters) != 1 || darwinAdapters[0].Name() != "brew" {
+		t.Errorf("ResolveAdapters(nil, darwin) = (%v, %v), want ([brew], nil)", darwinAdapters, err)
 	}
 
-	upperDarwinAdapters := AdaptersForPlatform("DARWIN")
-	if len(upperDarwinAdapters) != 1 || upperDarwinAdapters[0].Name() != "brew" {
-		t.Errorf("AdaptersForPlatform(DARWIN) = %v, want [brew]", upperDarwinAdapters)
+	upperDarwinAdapters, err := ResolveAdapters(nil, "DARWIN")
+	if err != nil || len(upperDarwinAdapters) != 1 || upperDarwinAdapters[0].Name() != "brew" {
+		t.Errorf("ResolveAdapters(nil, DARWIN) = (%v, %v), want ([brew], nil)", upperDarwinAdapters, err)
 	}
 
-	if freebsdAdapters := AdaptersForPlatform("freebsd"); freebsdAdapters != nil {
-		t.Errorf("AdaptersForPlatform(freebsd) = %v, want nil", freebsdAdapters)
+	if freebsdAdapters, err := ResolveAdapters(nil, "freebsd"); err != nil || len(freebsdAdapters) != 0 {
+		t.Errorf("ResolveAdapters(nil, freebsd) = (%v, %v), want ([], nil)", freebsdAdapters, err)
 	}
 
 	a := AdapterByName("brew")
@@ -343,7 +343,7 @@ func TestProviderConcurrency(t *testing.T) {
 			case 1:
 				_ = currentProvider()
 			case 2:
-				_ = AdaptersForPlatform("darwin")
+				_ = currentProvider().AdaptersForPlatform("darwin")
 				_ = ResolveOwner("gh", "darwin")
 			default:
 				_, _ = ResolveAdapters(nil, "darwin")

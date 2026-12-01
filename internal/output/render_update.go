@@ -43,26 +43,6 @@ type Summary struct {
 	DryRun  bool
 }
 
-// ProgressPresenter defines the contract for rendering progress indicators during multi-tool operations.
-type ProgressPresenter interface {
-	Progress(op string, current, total int, name string)
-}
-
-// UpdatePresenter defines the contract for rendering tool update execution and summaries.
-type UpdatePresenter interface {
-	ProgressPresenter
-	ToolLine(result ToolResult)
-	UpdateSummary(summary Summary)
-	UpdateCancelled()
-	DryRunHeader()
-	DryRunPlanned(name string)
-}
-
-var (
-	_ ProgressPresenter = (*Renderer)(nil)
-	_ UpdatePresenter   = (*Renderer)(nil)
-)
-
 // --- Tool result rendering ---
 
 // ToolLine renders a single tool result line.

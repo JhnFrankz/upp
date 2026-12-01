@@ -77,7 +77,7 @@ func TestManagerCommandDeclarations(t *testing.T) {
 		"scoop":  scoopPackageUpdateTemplate,
 	}
 
-	for _, a := range AllAdapters() {
+	for _, a := range allAdapters {
 		info := a.Info()
 		if info.Kind != adapters.KindManager {
 			if info.SelfUpdateCommand != "" || info.PackageUpdateCommand != "" {

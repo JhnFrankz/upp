@@ -1,6 +1,7 @@
 package output
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"strings"
@@ -24,6 +25,6 @@ func BenchmarkCheckboxSelector_Run(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		sel := NewCheckboxSelector(io.Discard, strings.NewReader(input), opts)
 		sel.color = &colorTrue
-		_, _ = sel.Run()
+		_, _ = sel.RunContext(context.Background())
 	}
 }

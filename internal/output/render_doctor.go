@@ -11,10 +11,6 @@ const (
 	doctorIconWarnPlain  = "[!]"
 	doctorIconErrorPlain = "[✗]"
 	doctorIconUnknown    = "[?]"
-
-	doctorIconOKColor    = "\033[32m[✓]\033[0m"
-	doctorIconWarnColor  = "\033[33m[!]\033[0m"
-	doctorIconErrorColor = "\033[31m[✗]\033[0m"
 )
 
 // DiagnosticSeverity represents the severity of a diagnostic result.

@@ -353,7 +353,7 @@ func TestPlatformSpecificAdapters(t *testing.T) {
 // --- Info Consistency ---
 
 func TestAllAdapters_InfoConsistency(t *testing.T) {
-	allAdapters := AllAdapters()
+	allAdapters := allAdapters
 
 	for _, a := range allAdapters {
 		t.Run(a.Name(), func(t *testing.T) {

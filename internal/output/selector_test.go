@@ -156,7 +156,7 @@ func TestSelector_KeyHandling(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var buf bytes.Buffer
 			sel := NewCheckboxSelector(&buf, strings.NewReader(tt.input), opts)
-			res, err := sel.Run()
+			res, err := sel.RunContext(context.Background())
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("Run() error = %v, want %v", err, tt.wantErr)
 			}
@@ -186,7 +186,7 @@ func TestSelector_RenderShape(t *testing.T) {
 	}
 
 	sel := NewCheckboxSelector(&buf, strings.NewReader(" \r"), opts)
-	res, err := sel.Run()
+	res, err := sel.RunContext(context.Background())
 	if err != nil {
 		t.Fatalf("Run() error: %v", err)
 	}
@@ -223,7 +223,7 @@ func TestSelector_RenderGroupHeader(t *testing.T) {
 	}
 
 	sel := NewCheckboxSelector(&buf, strings.NewReader("\r"), opts)
-	res, err := sel.Run()
+	res, err := sel.RunContext(context.Background())
 	if err != nil {
 		t.Fatalf("Run() error: %v", err)
 	}
@@ -263,7 +263,7 @@ func TestSelector_GroupSelectionPreservesOrder(t *testing.T) {
 	// Deselect brew (cursor stays on brew, one Space): result must be the
 	// display-order remaining set [gh, npm] (brew group item then standalone).
 	sel := NewCheckboxSelector(&buf, strings.NewReader(" \r"), opts)
-	res, err := sel.Run()
+	res, err := sel.RunContext(context.Background())
 	if err != nil {
 		t.Fatalf("Run() error: %v", err)
 	}
@@ -307,7 +307,7 @@ func TestSelector_RawMode_MakeRawOnceAndRestoreOnConfirm(t *testing.T) {
 	defer func() { makeRawFn, restoreTerm = oldMakeRaw, oldRestore }()
 
 	sel := NewCheckboxSelector(&buf, r, []SelectOption{{ID: "brew", Label: "brew"}})
-	res, err := sel.Run()
+	res, err := sel.RunContext(context.Background())
 	if err != nil {
 		t.Fatalf("Run() error: %v", err)
 	}
@@ -353,7 +353,7 @@ func TestSelector_RawMode_RestoreOnCancel(t *testing.T) {
 			defer func() { makeRawFn, restoreTerm = oldMakeRaw, oldRestore }()
 
 			sel := NewCheckboxSelector(&buf, r, []SelectOption{{ID: "brew", Label: "brew"}})
-			res, err := sel.Run()
+			res, err := sel.RunContext(context.Background())
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("Run() error = %v, want %v", err, tt.wantErr)
 			}
@@ -397,7 +397,7 @@ func TestSelector_RawMode_RestoreOnPanic(t *testing.T) {
 				t.Error("Run must propagate the injected panic")
 			}
 		}()
-		_, _ = sel.Run()
+		_, _ = sel.RunContext(context.Background())
 		t.Error("Run must panic when the writer panics")
 	}()
 
@@ -420,7 +420,7 @@ func TestSelector_NonFileReaderSkipsRaw(t *testing.T) {
 	defer func() { makeRawFn, restoreTerm = oldMakeRaw, oldRestore }()
 
 	sel := NewCheckboxSelector(&buf, strings.NewReader("\r"), []SelectOption{{ID: "brew", Label: "brew"}})
-	res, err := sel.Run()
+	res, err := sel.RunContext(context.Background())
 	if err != nil {
 		t.Fatalf("Run() error: %v", err)
 	}
@@ -442,7 +442,7 @@ func TestSelector_GranularOwnedToolTogglingUnderManagerHeaders(t *testing.T) {
 
 	// Down arrow (\x1b[B), Space (deselect docker), Enter (\r)
 	sel := NewCheckboxSelector(&buf, strings.NewReader("\x1b[B \r"), opts)
-	res, err := sel.Run()
+	res, err := sel.RunContext(context.Background())
 	if err != nil {
 		t.Fatalf("Run() error: %v", err)
 	}
@@ -482,7 +482,7 @@ func TestSelector_ColorRepositioningAndCursorControl(t *testing.T) {
 	colorTrue := true
 	sel := NewCheckboxSelector(&buf, strings.NewReader("\x1b[B \r"), opts)
 	sel.color = &colorTrue
-	res, err := sel.Run()
+	res, err := sel.RunContext(context.Background())
 	if err != nil {
 		t.Fatalf("Run() error: %v", err)
 	}
@@ -534,7 +534,7 @@ func TestSelector_BareEsc_NonBlocking(t *testing.T) {
 	done := make(chan SelectResult, 1)
 	errCh := make(chan error, 1)
 	go func() {
-		res, err := sel.Run()
+		res, err := sel.RunContext(context.Background())
 		if err != nil {
 			errCh <- err
 			return
@@ -587,7 +587,7 @@ func TestSelector_ReadFailureFailsClosed(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var buf bytes.Buffer
-			res, err := NewCheckboxSelector(&buf, tt.r, opts).Run()
+			res, err := NewCheckboxSelector(&buf, tt.r, opts).RunContext(context.Background())
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("err = %v, want %v", err, tt.wantErr)
 			}
@@ -685,7 +685,7 @@ func TestInPlaceFramesDisableLineWrap(t *testing.T) {
 		colorTrue := true
 		sel := NewCheckboxSelector(rec, strings.NewReader(" \r"), opts)
 		sel.color = &colorTrue
-		_, err := sel.Run()
+		_, err := sel.RunContext(context.Background())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -716,7 +716,7 @@ func TestInPlaceFramesDisableLineWrap(t *testing.T) {
 
 func TestSelector_EmptyOptionsSpaceDoesNotPanic(t *testing.T) {
 	var buf bytes.Buffer
-	res, err := NewCheckboxSelector(&buf, strings.NewReader(" \r"), nil).Run()
+	res, err := NewCheckboxSelector(&buf, strings.NewReader(" \r"), nil).RunContext(context.Background())
 	if err != nil {
 		t.Fatalf("Run() error: %v", err)
 	}
@@ -741,7 +741,7 @@ func TestSelector_RawModeNoColorUsesCRLF(t *testing.T) {
 
 	var buf bytes.Buffer
 	opts := []SelectOption{{ID: "a", Label: "a", Group: "grp"}}
-	if _, err := NewCheckboxSelector(&buf, r, opts).Run(); err != nil {
+	if _, err := NewCheckboxSelector(&buf, r, opts).RunContext(context.Background()); err != nil {
 		t.Fatalf("Run() error: %v", err)
 	}
 	out := buf.String()
@@ -770,7 +770,7 @@ func TestSelector_SplitArrowOverSlowPipe(t *testing.T) {
 	}()
 
 	var buf bytes.Buffer
-	res, err := NewCheckboxSelector(&buf, pr, opts).Run()
+	res, err := NewCheckboxSelector(&buf, pr, opts).RunContext(context.Background())
 	if err != nil {
 		t.Fatalf("Run() error: %v", err)
 	}
@@ -888,7 +888,7 @@ func TestSelector_ViewportBounding(t *testing.T) {
 			colorTrue := true
 			sel := NewCheckboxSelector(pw, strings.NewReader(tt.input), tt.opts)
 			sel.color = &colorTrue
-			res, runErr := sel.Run()
+			res, runErr := sel.RunContext(context.Background())
 			_ = pw.Close()
 			<-readDone
 			_ = pr.Close()

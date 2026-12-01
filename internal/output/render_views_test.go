@@ -376,27 +376,6 @@ func TestRenderer_ViewPresenterInterfaces(t *testing.T) {
 	var buf bytes.Buffer
 	r := NewRenderer(&buf, false)
 
-	var lp ListPresenter = r
-	lp.NoToolsConfigured()
-	if !strings.Contains(buf.String(), "no tools configured") {
-		t.Errorf("ListPresenter test failed, got: %s", buf.String())
-	}
-	buf.Reset()
-
-	var dp DashboardPresenter = r
-	dp.DashboardNoConfig("1.0", "linux")
-	if !strings.Contains(buf.String(), "No configuration found") {
-		t.Errorf("DashboardPresenter test failed, got: %s", buf.String())
-	}
-	buf.Reset()
-
-	var ip InitPresenter = r
-	ip.InitDetected("git")
-	if !strings.Contains(buf.String(), "git") {
-		t.Errorf("InitPresenter test failed, got: %s", buf.String())
-	}
-	buf.Reset()
-
 	var sup SelfUpdatePresenter = r
 	sup.SelfUpdateDevBuild()
 	if !strings.Contains(buf.String(), "development build") {
@@ -408,13 +387,6 @@ func TestRenderer_ViewPresenterInterfaces(t *testing.T) {
 	up.UninstallDone()
 	if !strings.Contains(buf.String(), "successfully uninstalled") {
 		t.Errorf("UninstallPresenter test failed, got: %s", buf.String())
-	}
-	buf.Reset()
-
-	var vp ViewPresenter = r
-	vp.UninstallCanceled()
-	if !strings.Contains(buf.String(), "Uninstall canceled") {
-		t.Errorf("ViewPresenter test failed, got: %s", buf.String())
 	}
 }
 

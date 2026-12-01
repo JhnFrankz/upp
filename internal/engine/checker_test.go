@@ -340,9 +340,8 @@ func TestEngine_PrepareCheckAdaptersMethod(t *testing.T) {
 	}
 
 	all := []adapters.Adapter{mgr, tool}
-	eng := New(nil, platform.OSLinux, WithAdapters(all))
 
-	wrapped := eng.PrepareCheckAdapters([]adapters.Adapter{tool})
+	wrapped := PrepareCheckAdapters([]adapters.Adapter{tool}, platform.OSLinux, all)
 	if len(wrapped) != 1 {
 		t.Fatalf("expected 1 adapter, got %d", len(wrapped))
 	}
@@ -354,24 +353,22 @@ func TestEngine_PrepareCheckAdaptersMethod(t *testing.T) {
 		t.Errorf("expected package 'gh', got %q", oca.pkg)
 	}
 
-	// Test hermeticity: when manager is NOT in WithAdapters, tool must NOT be wrapped
-	engHermetic := New(nil, platform.OSLinux, WithAdapters([]adapters.Adapter{tool}))
-	unwrappedHermetic := engHermetic.PrepareCheckAdapters([]adapters.Adapter{tool})
+	// Test hermeticity: when manager is NOT in allAdapters, tool must NOT be wrapped
+	unwrappedHermetic := PrepareCheckAdapters([]adapters.Adapter{tool}, platform.OSLinux, []adapters.Adapter{tool})
 	if len(unwrappedHermetic) != 1 {
 		t.Fatalf("expected 1 adapter, got %d", len(unwrappedHermetic))
 	}
 	if _, isWrapped := unwrappedHermetic[0].(*ownedCheckerAdapter); isWrapped {
-		t.Errorf("expected tool not to be wrapped when manager is missing from WithAdapters")
+		t.Errorf("expected tool not to be wrapped when manager is missing from allAdapters")
 	}
 
-	// Test default engine without WithAdapters: resolves tools and wraps
-	engDefault := New(nil, platform.OSLinux)
+	// Test default without explicit allAdapters: resolves tools and wraps
 	ghOfficial := officialAdapterByName(t, "gh")
 	if ghOfficial != nil {
-		wrappedDefault := engDefault.PrepareCheckAdapters([]adapters.Adapter{ghOfficial})
+		wrappedDefault := PrepareCheckAdapters([]adapters.Adapter{ghOfficial}, platform.OSLinux)
 		if len(wrappedDefault) == 1 {
 			if _, isWrapped := wrappedDefault[0].(*ownedCheckerAdapter); !isWrapped {
-				t.Errorf("expected official gh to be wrapped by default engine on Linux")
+				t.Errorf("expected official gh to be wrapped by default on Linux")
 			}
 		}
 	}

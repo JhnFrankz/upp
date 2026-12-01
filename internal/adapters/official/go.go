@@ -303,14 +303,6 @@ var (
 	cachedGoToolInfoPath string
 )
 
-func resetGoOwnerCache() {
-	goLinuxOwnerMu.Lock()
-	cachedGoToolInfoOK = false
-	cachedGoToolInfo = adapters.ToolInfo{}
-	cachedGoToolInfoPath = ""
-	goLinuxOwnerMu.Unlock()
-}
-
 func (a *GoAdapter) Info() adapters.ToolInfo {
 	switch runtimeGOOSFn() {
 	case "darwin":

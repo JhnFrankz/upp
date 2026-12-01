@@ -430,20 +430,17 @@ func TestUpdateSummary_NoMisleadingAllCleanWithPending(t *testing.T) {
 	}
 }
 
-func TestRenderer_UpdatePresenterInterfaces(t *testing.T) {
+func TestRenderer_UpdateMethods(t *testing.T) {
 	var buf bytes.Buffer
 	r := NewRenderer(&buf, false)
 
-	var pp ProgressPresenter = r
-	pp.Progress("Updating", 1, 2, "brew")
-
-	var up UpdatePresenter = r
-	up.DryRunPlanned("cargo")
-	up.UpdateCancelled()
+	r.Progress("Updating", 1, 2, "brew")
+	r.DryRunPlanned("cargo")
+	r.UpdateCancelled()
 
 	out := buf.String()
 	if !strings.Contains(out, "cargo") || !strings.Contains(out, "Update canceled") {
-		t.Errorf("UpdatePresenter interface methods missing expected output, got: %s", out)
+		t.Errorf("Renderer update methods missing expected output, got: %s", out)
 	}
 }
 

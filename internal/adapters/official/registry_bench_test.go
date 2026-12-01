@@ -23,33 +23,6 @@ func BenchmarkAdapterByName_Miss(b *testing.B) {
 	}
 }
 
-func BenchmarkIsOfficial(b *testing.B) {
-	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		_ = IsOfficial("go")
-		_ = IsOfficial("unknown")
-	}
-}
-
-func BenchmarkIsManager(b *testing.B) {
-	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		_ = IsManager("apt")
-		_ = IsManager("bun")
-	}
-}
-
-func BenchmarkPlatformsFor(b *testing.B) {
-	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		_ = PlatformsFor("go")
-		_ = PlatformsFor("apt")
-	}
-}
-
 func BenchmarkAdaptersForPlatform(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
@@ -59,7 +32,7 @@ func BenchmarkAdaptersForPlatform(b *testing.B) {
 }
 
 func BenchmarkAdapter_Info(b *testing.B) {
-	adapters := AllAdapters()
+	adapters := allAdapters
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
