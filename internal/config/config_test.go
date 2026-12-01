@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -68,7 +69,7 @@ func TestValidate(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := Validate(tt.cfg)
+			_, err := Validate(tt.cfg)
 			if (err != nil) != tt.wantErr {
 				t.Errorf("Validate() error = %v, wantErr %v", err, tt.wantErr)
 			}
@@ -116,7 +117,7 @@ func TestValidate_DarwinPlatformAliasOnMacOS(t *testing.T) {
 		Command: "mytool --update",
 	}
 
-	if err := Validate(cfg); err != nil {
+	if _, err := Validate(cfg); err != nil {
 		t.Fatalf("Validate() unexpected error: %v", err)
 	}
 
@@ -150,7 +151,7 @@ func TestValidate_ReadOnlyDoesNotMutateTools(t *testing.T) {
 	cfg.Tools["winget"] = ToolConfig{Enabled: true}
 	cfg.Tools["nvm"] = ToolConfig{Enabled: true}
 
-	if err := Validate(cfg); err != nil {
+	if _, err := Validate(cfg); err != nil {
 		t.Fatalf("Validate() unexpected error: %v", err)
 	}
 
@@ -175,7 +176,7 @@ func TestLoadMissingFile(t *testing.T) {
 	tmpDir := t.TempDir()
 	testConfigDir(t, tmpDir)
 
-	cfg, err := Load()
+	cfg, _, err := Load()
 	if err != nil {
 		t.Fatalf("Load() on missing file should not error: %v", err)
 	}
@@ -204,7 +205,7 @@ enabled = true
 
 	// The removed check_self_update key must be tolerated as an unknown
 	// settings key (spec config-system forward compatibility).
-	cfg, err := Load()
+	cfg, _, err := Load()
 	if err != nil {
 		t.Fatalf("Load() error: %v", err)
 	}
@@ -223,7 +224,7 @@ func TestLoadInvalidTOML(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := Load()
+	_, _, err := Load()
 	if err == nil {
 		t.Error("Load() should error on invalid TOML")
 	}
@@ -338,7 +339,7 @@ func TestLoadStrayInteractiveKey(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cfg, err := Load()
+	cfg, _, err := Load()
 	if err != nil {
 		t.Fatalf("Load() with stray interactive key should not error: %v", err)
 	}
@@ -362,7 +363,7 @@ func TestLoadStrayCheckSelfUpdateKey_NeverRewritten(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cfg, err := Load()
+	cfg, _, err := Load()
 	if err != nil {
 		t.Fatalf("Load() with stray check_self_update key should not error: %v", err)
 	}
@@ -387,7 +388,7 @@ func TestLoadMissingFile_NoDefaults(t *testing.T) {
 	tmpDir := t.TempDir()
 	testConfigDir(t, tmpDir)
 
-	cfg, err := Load()
+	cfg, _, err := Load()
 	if err != nil {
 		t.Fatalf("Load() on missing file should not error: %v", err)
 	}
@@ -406,7 +407,7 @@ func TestLoadEmptyFile_AppliesDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cfg, err := Load()
+	cfg, _, err := Load()
 	if err != nil {
 		t.Fatalf("Load() on empty file should not error: %v", err)
 	}
@@ -425,7 +426,7 @@ func TestLoadPartialConfig_CatalogDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cfg, err := Load()
+	cfg, _, err := Load()
 	if err != nil {
 		t.Fatalf("Load() on partial config should not error: %v", err)
 	}
@@ -447,7 +448,7 @@ func TestLoadFullConfig_AsIs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	loaded, err := Load()
+	loaded, _, err := Load()
 	if err != nil {
 		t.Fatalf("Load() on full config should not error: %v", err)
 	}
@@ -473,7 +474,7 @@ func TestValidate_ValidManager(t *testing.T) {
 		Manager: "brew",
 	}
 
-	err := Validate(cfg)
+	_, err := Validate(cfg)
 	if err != nil {
 		t.Fatalf("Validate() with a valid manager should not error: %v", err)
 	}
@@ -484,18 +485,17 @@ func TestValidate_ValidManager(t *testing.T) {
 
 // TestValidate_UnknownManagerIgnoredWarn pins the forward-compatible contract
 // (spec Config Format): an unknown or non-manager `manager` value MUST be
-// ignored (the tool proceeds standalone) AND a warning MUST be emitted to the
-// caller-supplied stderr writer. Validate itself returns nil (non-fatal) — the
-// warning is side-channel via the variadic writer.
+// ignored (the tool proceeds standalone) AND a warning MUST be returned to the
+// caller as data. Validate itself returns a nil error (non-fatal) and never
+// writes to a terminal stream; the presentation layer renders the warnings.
 func TestValidate_UnknownManagerIgnoredWarn(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Custom["mytool"] = CustomTool{
 		Command: "mytool --update",
 		Manager: "bogus", // not a known manager
 	}
-	var buf bytes.Buffer
 
-	err := Validate(cfg, &buf)
+	warnings, err := Validate(cfg)
 	if err != nil {
 		t.Fatalf("Validate() with an unknown manager must not error (forward-compatible): %v", err)
 	}
@@ -505,11 +505,9 @@ func TestValidate_UnknownManagerIgnoredWarn(t *testing.T) {
 		t.Errorf("Validate() must preserve declared manager on struct (read-only CQS), got %+v", cfg.Custom["mytool"])
 	}
 
-	if buf.Len() == 0 {
-		t.Error("Validate() must emit a warning to the supplied writer for an unknown manager")
-	}
-	if !strings.Contains(buf.String(), "bogus") {
-		t.Errorf("warning should name the ignored manager, got: %q", buf.String())
+	want := []string{`custom tool "mytool": unknown manager "bogus" ignored; tool proceeds standalone`}
+	if !slices.Equal(warnings, want) {
+		t.Errorf("Validate() warnings = %q, want %q", warnings, want)
 	}
 }
 
@@ -522,14 +520,100 @@ func TestValidate_NonManagerWarning(t *testing.T) {
 		Command: "mytool --update",
 		Manager: "nvm", // official tool, but KindTool, not a manager
 	}
-	var buf bytes.Buffer
 
-	err := Validate(cfg, &buf)
+	warnings, err := Validate(cfg)
 	if err != nil {
 		t.Fatalf("Validate() with a non-manager tool manager must not error: %v", err)
 	}
-	if buf.Len() == 0 {
-		t.Error("Validate() must warn when manager names a non-manager official tool")
+	if len(warnings) != 1 || !strings.Contains(warnings[0], `"nvm"`) {
+		t.Errorf("Validate() must warn when manager names a non-manager official tool, got %q", warnings)
+	}
+}
+
+// TestValidate_WarningsTable pins warning collection as returned data: no
+// warnings for valid managers, and a deterministic (sorted by tool ID) order
+// when several custom tools declare invalid managers.
+func TestValidate_WarningsTable(t *testing.T) {
+	tests := []struct {
+		name   string
+		custom map[string]CustomTool
+		want   []string
+	}{
+		{
+			name:   "no custom tools",
+			custom: map[string]CustomTool{},
+			want:   nil,
+		},
+		{
+			name: "valid and empty managers",
+			custom: map[string]CustomTool{
+				"a": {Command: "a up", Manager: "brew"},
+				"b": {Command: "b up"},
+			},
+			want: nil,
+		},
+		{
+			name: "multiple invalid managers sorted by tool id",
+			custom: map[string]CustomTool{
+				"zeta":  {Command: "z up", Manager: "bogus"},
+				"alpha": {Command: "a up", Manager: "nope"},
+			},
+			want: []string{
+				`custom tool "alpha": unknown manager "nope" ignored; tool proceeds standalone`,
+				`custom tool "zeta": unknown manager "bogus" ignored; tool proceeds standalone`,
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := DefaultConfig()
+			cfg.Custom = tt.custom
+			got, err := Validate(cfg)
+			if err != nil {
+				t.Fatalf("Validate() error = %v", err)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("Validate() warnings = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestLoad_ReturnsWarningsWithoutWritingStderr pins that Load surfaces
+// non-fatal validation warnings to its caller and never writes to os.Stderr
+// itself: the config layer has no terminal side effects.
+func TestLoad_ReturnsWarningsWithoutWritingStderr(t *testing.T) {
+	cfgDir := testConfigDir(t, t.TempDir())
+	content := "version = 1\n\n[custom.mytool]\ncommand = \"mytool --update\"\nmanager = \"bogus\"\n"
+	if err := os.WriteFile(filepath.Join(cfgDir, "config.toml"), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	origStderr := os.Stderr
+	os.Stderr = w
+	cfg, warnings, loadErr := Load()
+	os.Stderr = origStderr
+	_ = w.Close()
+	var captured bytes.Buffer
+	_, _ = captured.ReadFrom(r)
+	_ = r.Close()
+
+	if loadErr != nil {
+		t.Fatalf("Load() error = %v", loadErr)
+	}
+	if cfg == nil || cfg.Custom["mytool"].Manager != "bogus" {
+		t.Fatalf("Load() must preserve the declared manager, got %+v", cfg)
+	}
+	want := []string{`custom tool "mytool": unknown manager "bogus" ignored; tool proceeds standalone`}
+	if !slices.Equal(warnings, want) {
+		t.Errorf("Load() warnings = %q, want %q", warnings, want)
+	}
+	if captured.Len() != 0 {
+		t.Errorf("Load() must not write to os.Stderr, got %q", captured.String())
 	}
 }
 
@@ -542,8 +626,7 @@ func TestValidate_ManagerRoundTrip(t *testing.T) {
 		Command: "mytool --update",
 		Manager: "brew",
 	}
-	var buf bytes.Buffer
-	if err := Validate(cfg, &buf); err != nil {
+	if _, err := Validate(cfg); err != nil {
 		t.Fatalf("Validate() error: %v", err)
 	}
 	if cfg.Custom["mytool"].Manager != "brew" {
@@ -564,8 +647,7 @@ func TestValidate_SavePreservesUnknownManagerRoundTrip(t *testing.T) {
 		Manager: "future-pm",
 	}
 
-	var buf bytes.Buffer
-	if err := Validate(cfg, &buf); err != nil {
+	if _, err := Validate(cfg); err != nil {
 		t.Fatalf("Validate() error: %v", err)
 	}
 
@@ -573,7 +655,7 @@ func TestValidate_SavePreservesUnknownManagerRoundTrip(t *testing.T) {
 		t.Fatalf("Save() error: %v", err)
 	}
 
-	loaded, err := Load()
+	loaded, _, err := Load()
 	if err != nil {
 		t.Fatalf("Load() error: %v", err)
 	}
@@ -681,7 +763,7 @@ package = "ripgrep"
 		t.Fatal(err)
 	}
 
-	cfg, err := Load()
+	cfg, _, err := Load()
 	if err != nil {
 		t.Fatalf("Load() error: %v", err)
 	}

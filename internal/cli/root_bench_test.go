@@ -12,13 +12,13 @@ func BenchmarkRunDashboard_WithConfig(b *testing.B) {
 	gf := &GlobalFlags{}
 	deps := dashboardDeps{
 		configExists: func() bool { return true },
-		loadConfig: func() (*config.Config, error) {
+		loadConfig: func() (*config.Config, []string, error) {
 			return &config.Config{
 				Tools: map[string]config.ToolConfig{
 					"git": {Enabled: true},
 					"go":  {Enabled: true},
 				},
-			}, nil
+			}, nil, nil
 		},
 		detectPlatform: func() (platform.Platform, error) {
 			return platform.Platform{OS: "linux", Arch: "x86_64"}, nil

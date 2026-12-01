@@ -43,7 +43,11 @@ func BuildRoot() (*cobra.Command, *GlobalFlags) {
 		},
 		// No args → show dashboard welcome screen (read-only)
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runDashboard(gf, cmd.Root().Version, cmd.OutOrStdout(), cliDeps.dashboard)
+			d := cliDeps.dashboard
+			if d.errOut == nil {
+				d.errOut = cmd.ErrOrStderr()
+			}
+			return runDashboard(gf, cmd.Root().Version, cmd.OutOrStdout(), d)
 		},
 	}
 

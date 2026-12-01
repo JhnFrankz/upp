@@ -1,7 +1,6 @@
 package config
 
 import (
-	"io"
 	"testing"
 )
 
@@ -10,7 +9,7 @@ func BenchmarkValidate_Default(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		_ = Validate(cfg, io.Discard)
+		_, _ = Validate(cfg)
 	}
 }
 
@@ -32,7 +31,7 @@ func BenchmarkValidate_WithTools(b *testing.B) {
 	b.ResetTimer()
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		_ = Validate(cfg, io.Discard)
+		_, _ = Validate(cfg)
 	}
 }
 

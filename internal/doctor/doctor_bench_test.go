@@ -29,8 +29,8 @@ func BenchmarkDiagnose_Mocked(b *testing.B) {
 		CacheDir: func() (string, error) {
 			return "/tmp", nil
 		},
-		LoadConfig: func() (*config.Config, error) {
-			return &config.Config{}, nil
+		LoadConfig: func() (*config.Config, []string, error) {
+			return &config.Config{}, nil, nil
 		},
 		LockPath: func() (string, error) {
 			return "/tmp/upp.lock", nil

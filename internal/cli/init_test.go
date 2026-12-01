@@ -97,7 +97,7 @@ func TestInit_OverwritePrompt_CaseInsensitive(t *testing.T) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 
-			loaded, err := config.Load()
+			loaded, _, err := config.Load()
 			if err != nil {
 				t.Fatalf("config.Load: %v", err)
 			}

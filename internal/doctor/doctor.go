@@ -59,7 +59,7 @@ type DoctorDeps struct {
 	ConfigPath   func() (string, error)
 	ConfigDir    func() (string, error)
 	CacheDir     func() (string, error)
-	LoadConfig   func() (*config.Config, error)
+	LoadConfig   func() (*config.Config, []string, error)
 	LockPath     func() (string, error)
 	ProcessAlive func(pid int) bool
 	TryLock      func(f *os.File) error
@@ -111,15 +111,16 @@ func Diagnose(ctx context.Context, deps DoctorDeps) []CheckResult {
 	if deps.LoadConfig != nil {
 		origLoad := deps.LoadConfig
 		var (
-			cachedCfg *config.Config
-			cachedErr error
-			loadOnce  sync.Once
+			cachedCfg      *config.Config
+			cachedWarnings []string
+			cachedErr      error
+			loadOnce       sync.Once
 		)
-		deps.LoadConfig = func() (*config.Config, error) {
+		deps.LoadConfig = func() (*config.Config, []string, error) {
 			loadOnce.Do(func() {
-				cachedCfg, cachedErr = origLoad()
+				cachedCfg, cachedWarnings, cachedErr = origLoad()
 			})
-			return cachedCfg, cachedErr
+			return cachedCfg, cachedWarnings, cachedErr
 		}
 	}
 

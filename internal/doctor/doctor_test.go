@@ -102,8 +102,8 @@ func baseTestDeps(t *testing.T) DoctorDeps {
 		CacheDir: func() (string, error) {
 			return cacheDir, nil
 		},
-		LoadConfig: func() (*config.Config, error) {
-			return &config.Config{Version: 1, Tools: make(map[string]config.ToolConfig)}, nil
+		LoadConfig: func() (*config.Config, []string, error) {
+			return &config.Config{Version: 1, Tools: make(map[string]config.ToolConfig)}, nil, nil
 		},
 		LockPath: func() (string, error) {
 			return filepath.Join(cacheDir, "upp.lock"), nil
@@ -180,8 +180,8 @@ func TestDiagnose_StorageAndConfig(t *testing.T) {
 
 	t.Run("invalid config TOML", func(t *testing.T) {
 		deps := baseTestDeps(t)
-		deps.LoadConfig = func() (*config.Config, error) {
-			return nil, errors.New("invalid TOML syntax")
+		deps.LoadConfig = func() (*config.Config, []string, error) {
+			return nil, nil, errors.New("invalid TOML syntax")
 		}
 		results := Diagnose(context.Background(), deps)
 
@@ -191,6 +191,38 @@ func TestDiagnose_StorageAndConfig(t *testing.T) {
 		}
 		if cfgRes.Status != SeverityError {
 			t.Errorf("expected SeverityError for invalid config, got %v", cfgRes.Status)
+		}
+	})
+
+	t.Run("valid config with warnings", func(t *testing.T) {
+		deps := baseTestDeps(t)
+		cfgPath, _ := deps.ConfigPath()
+		warnings := []string{
+			`custom tool "alpha": unknown manager "nope" ignored; tool proceeds standalone`,
+			`custom tool "zeta": unknown manager "bogus" ignored; tool proceeds standalone`,
+		}
+		deps.LoadConfig = func() (*config.Config, []string, error) {
+			return &config.Config{Version: 1, Tools: make(map[string]config.ToolConfig)}, warnings, nil
+		}
+		results := Diagnose(context.Background(), deps)
+
+		cfgRes := findResult(results, "Configuration & Storage", "Config File")
+		if cfgRes == nil {
+			t.Fatal("missing Config File result")
+		}
+		if cfgRes.Status != SeverityWarn {
+			t.Errorf("expected SeverityWarn for config with warnings, got %v", cfgRes.Status)
+		}
+		if cfgRes.Message != "Configuration file is valid with warnings" {
+			t.Errorf("Message = %q, want %q", cfgRes.Message, "Configuration file is valid with warnings")
+		}
+		wantDetail := cfgPath + "\n" + warnings[0] + "\n" + warnings[1]
+		if cfgRes.Detail != wantDetail {
+			t.Errorf("Detail = %q, want %q", cfgRes.Detail, wantDetail)
+		}
+		wantHint := "Fix the ignored settings in " + cfgPath + " (run with --verbose to list them)"
+		if cfgRes.FixHint != wantHint {
+			t.Errorf("FixHint = %q, want %q", cfgRes.FixHint, wantHint)
 		}
 	})
 
@@ -577,13 +609,13 @@ func TestDiagnose_ToolPaths(t *testing.T) {
 
 	t.Run("configured tool missing from PATH", func(t *testing.T) {
 		deps := baseTestDeps(t)
-		deps.LoadConfig = func() (*config.Config, error) {
+		deps.LoadConfig = func() (*config.Config, []string, error) {
 			return &config.Config{
 				Version: 1,
 				Tools: map[string]config.ToolConfig{
 					"uv": {Enabled: true},
 				},
-			}, nil
+			}, nil, nil
 		}
 		deps.FindAllPaths = func(name string) []string {
 			return nil
@@ -608,11 +640,11 @@ func TestDiagnose_ToolPaths(t *testing.T) {
 			&mockAdapter{name: "uv", installed: false},
 			&mockAdapter{name: "bun", installed: false},
 		}
-		deps.LoadConfig = func() (*config.Config, error) {
+		deps.LoadConfig = func() (*config.Config, []string, error) {
 			cfg := config.DefaultConfig()
 			cfg.Tools["uv"] = config.ToolConfig{Enabled: true}
 			config.ApplyDefaults(cfg)
-			return cfg, nil
+			return cfg, nil, nil
 		}
 		deps.FindAllPaths = func(name string) []string { return nil }
 		deps.LookPath = func(name string) (string, error) { return "", os.ErrNotExist }
@@ -629,7 +661,7 @@ func TestDiagnose_ToolPaths(t *testing.T) {
 	t.Run("disabled custom tool via tools section is skipped", func(t *testing.T) {
 		deps := baseTestDeps(t)
 		deps.Adapters = []adapters.Adapter{}
-		deps.LoadConfig = func() (*config.Config, error) {
+		deps.LoadConfig = func() (*config.Config, []string, error) {
 			return &config.Config{
 				Version: 1,
 				Tools: map[string]config.ToolConfig{
@@ -638,7 +670,7 @@ func TestDiagnose_ToolPaths(t *testing.T) {
 				Custom: map[string]config.CustomTool{
 					"disabled-custom": {Command: "nonexistent-bin --update"},
 				},
-			}, nil
+			}, nil, nil
 		}
 		deps.FindAllPaths = func(name string) []string { return nil }
 		deps.LookPath = func(name string) (string, error) { return "", os.ErrNotExist }
@@ -652,14 +684,14 @@ func TestDiagnose_ToolPaths(t *testing.T) {
 	t.Run("custom tool probes executable extracted from command", func(t *testing.T) {
 		deps := baseTestDeps(t)
 		deps.Adapters = []adapters.Adapter{}
-		deps.LoadConfig = func() (*config.Config, error) {
+		deps.LoadConfig = func() (*config.Config, []string, error) {
 			return &config.Config{
 				Version: 1,
 				Tools:   map[string]config.ToolConfig{},
 				Custom: map[string]config.CustomTool{
 					"my-rust-updater": {Command: "FOO=1 sudo -u root rustup update"},
 				},
-			}, nil
+			}, nil, nil
 		}
 		deps.FindAllPaths = func(name string) []string {
 			if name == "rustup" {
@@ -689,13 +721,13 @@ func TestDiagnose_ToolPaths(t *testing.T) {
 		deps.Adapters = []adapters.Adapter{
 			&mockAdapter{name: "apt", installed: true},
 		}
-		deps.LoadConfig = func() (*config.Config, error) {
+		deps.LoadConfig = func() (*config.Config, []string, error) {
 			return &config.Config{
 				Version: 1,
 				Tools: map[string]config.ToolConfig{
 					"apt": {Enabled: true},
 				},
-			}, nil
+			}, nil, nil
 		}
 		deps.FindAllPaths = func(name string) []string {
 			if name == "apt-get" {
@@ -1056,14 +1088,14 @@ func TestGetPathDirs_Concurrent(t *testing.T) {
 func TestDiagnose_LoadConfigMemoized(t *testing.T) {
 	deps := baseTestDeps(t)
 	loadCount := 0
-	deps.LoadConfig = func() (*config.Config, error) {
+	deps.LoadConfig = func() (*config.Config, []string, error) {
 		loadCount++
 		return &config.Config{
 			Version: 1,
 			Tools: map[string]config.ToolConfig{
 				"git": {Enabled: true},
 			},
-		}, nil
+		}, nil, nil
 	}
 
 	results := Diagnose(context.Background(), deps)
@@ -1097,13 +1129,13 @@ func TestDiagnose_ShellFunctionEnvironmentTool(t *testing.T) {
 	deps := baseTestDeps(t)
 	deps.FindAllPaths = func(string) []string { return nil }
 	deps.LookPath = func(string) (string, error) { return "", errors.New("not found in PATH") }
-	deps.LoadConfig = func() (*config.Config, error) {
+	deps.LoadConfig = func() (*config.Config, []string, error) {
 		return &config.Config{
 			Version: 1,
 			Tools: map[string]config.ToolConfig{
 				"nvm": {Enabled: true},
 			},
-		}, nil
+		}, nil, nil
 	}
 	deps.Adapters = []adapters.Adapter{
 		&mockEnvToolAdapter{name: "nvm", detected: true},
@@ -1361,13 +1393,13 @@ func TestDiagnose_AptDetectFallbackWithoutAptGetInLookPath(t *testing.T) {
 	deps.Adapters = []adapters.Adapter{
 		&mockAdapter{name: "apt", installed: true},
 	}
-	deps.LoadConfig = func() (*config.Config, error) {
+	deps.LoadConfig = func() (*config.Config, []string, error) {
 		return &config.Config{
 			Version: 1,
 			Tools: map[string]config.ToolConfig{
 				"apt": {Enabled: true},
 			},
-		}, nil
+		}, nil, nil
 	}
 	deps.FindAllPaths = func(string) []string { return nil }
 	deps.LookPath = func(string) (string, error) { return "", os.ErrNotExist }
@@ -1386,13 +1418,13 @@ func TestDiagnose_ToolPaths_ExplicitMissingPathDoesNotFallbackToBasename(t *test
 	deps := baseTestDeps(t)
 	deps.Adapters = []adapters.Adapter{}
 	missingGit := filepath.Join(t.TempDir(), "nonexistent", "bin", "git")
-	deps.LoadConfig = func() (*config.Config, error) {
+	deps.LoadConfig = func() (*config.Config, []string, error) {
 		return &config.Config{
 			Version: 1,
 			Custom: map[string]config.CustomTool{
 				"custom-git": {Command: missingGit + " pull"},
 			},
-		}, nil
+		}, nil, nil
 	}
 	deps.FindAllPaths = func(name string) []string {
 		if name == "git" {
@@ -1428,7 +1460,7 @@ func TestDiagnose_ToolPaths_SkipsOtherPlatformToolsAndRespectsLookPathOnly(t *te
 		}
 		return "", os.ErrNotExist
 	}
-	deps.LoadConfig = func() (*config.Config, error) {
+	deps.LoadConfig = func() (*config.Config, []string, error) {
 		return &config.Config{
 			Version: 1,
 			Tools: map[string]config.ToolConfig{
@@ -1440,7 +1472,7 @@ func TestDiagnose_ToolPaths_SkipsOtherPlatformToolsAndRespectsLookPathOnly(t *te
 				"mac-tool":   {Command: "mac-only-bin --update"},
 				"linux-rust": {Command: "sh -c 'rustup update'"},
 			},
-		}, nil
+		}, nil, nil
 	}
 
 	results := Diagnose(context.Background(), deps)
@@ -1461,12 +1493,12 @@ func TestDiagnose_ToolPaths_SkipsOtherPlatformToolsAndRespectsLookPathOnly(t *te
 
 func TestDoctor_ToolPaths_UninstalledNvmWarnsWithHint(t *testing.T) {
 	deps := baseTestDeps(t)
-	deps.LoadConfig = func() (*config.Config, error) {
+	deps.LoadConfig = func() (*config.Config, []string, error) {
 		return &config.Config{
 			Tools: map[string]config.ToolConfig{
 				"nvm": {Enabled: true},
 			},
-		}, nil
+		}, nil, nil
 	}
 	deps.Adapters = []adapters.Adapter{
 		&mockEnvToolAdapter{name: "nvm", detected: false},
@@ -1516,8 +1548,8 @@ func TestDiagnose_ToolPaths_DuplicateAdaptersPrioritizesDetecting(t *testing.T) 
 		ConfigPath: func() (string, error) { return "/tmp/config.toml", nil },
 		ConfigDir:  func() (string, error) { return "/tmp", nil },
 		CacheDir:   func() (string, error) { return "/tmp", nil },
-		LoadConfig: func() (*config.Config, error) {
-			return &config.Config{}, nil
+		LoadConfig: func() (*config.Config, []string, error) {
+			return &config.Config{}, nil, nil
 		},
 		LockPath:     func() (string, error) { return "/tmp/lock", nil },
 		ProcessAlive: func(pid int) bool { return false },
@@ -1583,7 +1615,7 @@ func TestDiagnose_OverlapsNetworkWithLocalChecks(t *testing.T) {
 		ConfigDir:  func() (string, error) { return "/nonexistent/cfg", nil },
 		CacheDir:   func() (string, error) { return "/nonexistent/cache", nil },
 		LockPath:   func() (string, error) { return "/nonexistent/upp.lock", nil },
-		LoadConfig: func() (*config.Config, error) { return config.DefaultConfig(), nil },
+		LoadConfig: func() (*config.Config, []string, error) { return config.DefaultConfig(), nil, nil },
 		Platform:   platform.Platform{OS: platform.OSLinux, Arch: "x86_64"},
 		LookPath: func(string) (string, error) {
 			localOnce.Do(func() {

@@ -1,7 +1,6 @@
 package config
 
 import (
-	"bytes"
 	"testing"
 
 	"github.com/BurntSushi/toml"
@@ -55,8 +54,7 @@ manager = "unknown_mgr"
 		if err := toml.Unmarshal(data, cfg); err != nil {
 			return
 		}
-		var warn bytes.Buffer
-		_ = Validate(cfg, &warn)
+		_, _ = Validate(cfg)
 		ApplyDefaults(cfg)
 	})
 }
