@@ -5,13 +5,11 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"regexp"
 	"slices"
+	"strings"
 
 	"golang.org/x/term"
 )
-
-var reSudoWord = regexp.MustCompile(`\bsudo\b`)
 
 var (
 	stdinIsTerminalFn = func() bool {
@@ -45,7 +43,32 @@ func SetSudoTestSeams(isTTY func() bool, auth func(context.Context) error) func(
 
 // CommandUsesSudo reports whether a shell command invokes sudo as a word token.
 func CommandUsesSudo(command string) bool {
-	return reSudoWord.MatchString(command)
+	return hasWord(command, "sudo")
+}
+
+func isWordByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+func hasWord(s, word string) bool {
+	if len(word) == 0 || len(s) < len(word) {
+		return false
+	}
+	offset := 0
+	for {
+		idx := strings.Index(s[offset:], word)
+		if idx < 0 {
+			return false
+		}
+		start := offset + idx
+		end := start + len(word)
+		leftOK := start == 0 || !isWordByte(s[start-1])
+		rightOK := end == len(s) || !isWordByte(s[end])
+		if leftOK && rightOK {
+			return true
+		}
+		offset = start + 1
+	}
 }
 
 // EnsureSudoAuthForOS pre-authenticates sudo credentials on the foreground TTY

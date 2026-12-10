@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"path/filepath"
 
 	"github.com/JhnFrankz/upp/internal/adapters"
 	"github.com/JhnFrankz/upp/internal/config"
@@ -93,7 +94,13 @@ func resolveSessionAdapters(
 			return resolvedSession{}, fmt.Errorf("cannot resolve tools: %w", err)
 		}
 	}
-	eng := engine.New(cfg, p.OS, engine.WithAdapters(allAdapters))
+	engOpts := []engine.Option{engine.WithAdapters(allAdapters)}
+	if buildAdapterList == nil {
+		if cacheDir, cerr := config.CacheDir(); cerr == nil {
+			engOpts = append(engOpts, engine.WithCheckCache(filepath.Join(cacheDir, "check-cache.json"), engine.DefaultCheckCacheTTL))
+		}
+	}
+	eng := engine.New(cfg, p.OS, engOpts...)
 
 	onlyList := ParseFilter(gf.Only)
 	if len(onlyList) > 0 {

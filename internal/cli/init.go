@@ -7,12 +7,15 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strings"
+	"sync"
 
 	"github.com/spf13/cobra"
 
 	"github.com/JhnFrankz/upp/internal/adapters/official"
 	"github.com/JhnFrankz/upp/internal/config"
+	"github.com/JhnFrankz/upp/internal/engine"
 	"github.com/JhnFrankz/upp/internal/lock"
 	"github.com/JhnFrankz/upp/internal/output"
 	"github.com/JhnFrankz/upp/internal/platform"
@@ -117,13 +120,39 @@ func runInit(ctx context.Context, gf *GlobalFlags, deps initDeps) error {
 	// Get platform-specific adapters
 	platformAdapters := official.AdaptersForPlatform(p.OS)
 
-	// Detect which tools are installed
-	detected := make([]string, 0, len(platformAdapters))
-	for _, a := range platformAdapters {
-		if err := ctx.Err(); err != nil {
-			return err
+	// Detect which tools are installed concurrently while preserving
+	// deterministic platformAdapters ordering.
+	present := make([]bool, len(platformAdapters))
+	if len(platformAdapters) > 0 {
+		jobs := make(chan int, len(platformAdapters))
+		for i := range platformAdapters {
+			jobs <- i
 		}
-		if a.Detect() {
+		close(jobs)
+
+		workers := min(engine.CalculateWorkerCount(runtime.NumCPU()), len(platformAdapters))
+		var wg sync.WaitGroup
+		for w := 0; w < workers; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for idx := range jobs {
+					if ctx.Err() != nil {
+						return
+					}
+					present[idx] = platformAdapters[idx].Detect()
+				}
+			}()
+		}
+		wg.Wait()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	detected := make([]string, 0, len(platformAdapters))
+	for i, a := range platformAdapters {
+		if present[i] {
 			info := a.Info()
 			detected = append(detected, info.ID)
 			r.InitDetected(info.Name)

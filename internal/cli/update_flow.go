@@ -152,6 +152,10 @@ func (s *UpdateSession) RunSequential(filteredAdapters []adapters.Adapter) error
 		}
 	}
 
+	if !s.UpdateFlags.DryRun && updateIndex > 0 && s.Engine != nil {
+		s.Engine.InvalidateCheckCache()
+	}
+
 	summary := output.Summary{
 		Results: results,
 		DryRun:  s.UpdateFlags.DryRun,
@@ -378,6 +382,10 @@ func (s *UpdateSession) RunInteractive(filteredAdapters []adapters.Adapter) erro
 			})
 			hasFailure = true
 		}
+	}
+
+	if !s.UpdateFlags.DryRun && updateIndex > 0 && s.Engine != nil {
+		s.Engine.InvalidateCheckCache()
 	}
 
 	s.Renderer.UpdateSummary(output.Summary{Results: results, DryRun: s.UpdateFlags.DryRun})

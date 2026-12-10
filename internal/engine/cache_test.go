@@ -1,0 +1,180 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/JhnFrankz/upp/internal/adapters"
+	"github.com/JhnFrankz/upp/internal/platform"
+)
+
+type countingCheckAdapter struct {
+	name     string
+	calls    atomic.Int32
+	detect   bool
+	info     adapters.UpdateInfo
+	err      error
+	checkCmd string
+}
+
+func (c *countingCheckAdapter) Name() string { return c.name }
+func (c *countingCheckAdapter) Detect() bool { return c.detect }
+func (c *countingCheckAdapter) Check(ctx context.Context) (adapters.UpdateInfo, error) {
+	c.calls.Add(1)
+	return c.info, c.err
+}
+func (c *countingCheckAdapter) Update(ctx context.Context, dryRun bool) (adapters.Result, error) {
+	return adapters.Result{}, nil
+}
+func (c *countingCheckAdapter) Info() adapters.ToolInfo {
+	return adapters.ToolInfo{
+		ID:           c.name,
+		Name:         c.name,
+		Kind:         adapters.KindTool,
+		CheckCommand: c.checkCmd,
+	}
+}
+
+func TestCheckCache_HitAndProgress(t *testing.T) {
+	t.Setenv("PATH", "/usr/bin:/bin")
+	cachePath := filepath.Join(t.TempDir(), "check-cache.json")
+
+	a := &countingCheckAdapter{
+		name:   "npm",
+		detect: true,
+		info: adapters.UpdateInfo{
+			CurrentVersion:  "10.0.0",
+			LatestVersion:   "10.1.0",
+			UpdateAvailable: true,
+		},
+	}
+
+	eng := New(nil, platform.OSLinux, WithAdapters([]adapters.Adapter{a}), WithCheckCache(cachePath, 60*time.Second))
+	outcomes1, err := eng.Check(context.Background(), []adapters.Adapter{a}, nil)
+	if err != nil {
+		t.Fatalf("first Check() error = %v", err)
+	}
+	if got := a.calls.Load(); got != 1 {
+		t.Fatalf("first Check() calls = %d, want 1", got)
+	}
+	if outcomes1[0].Status != StatusAvailable || outcomes1[0].LatestVersion != "10.1.0" {
+		t.Fatalf("unexpected first outcome: %+v", outcomes1[0])
+	}
+
+	var progressCalls int
+	outcomes2, err := eng.Check(context.Background(), []adapters.Adapter{a}, func(p CheckProgress) {
+		progressCalls++
+	})
+	if err != nil {
+		t.Fatalf("second Check() error = %v", err)
+	}
+	if got := a.calls.Load(); got != 1 {
+		t.Fatalf("second Check() should hit cache (calls=%d, want 1)", got)
+	}
+	if progressCalls != 1 {
+		t.Errorf("onProgress calls = %d, want 1", progressCalls)
+	}
+	if outcomes2[0].Status != StatusAvailable || outcomes2[0].CurrentVersion != "10.0.0" || outcomes2[0].LatestVersion != "10.1.0" {
+		t.Errorf("cached outcome mismatch: %+v", outcomes2[0])
+	}
+}
+
+func TestCheckCache_TTLExpiryAndPathInvalidation(t *testing.T) {
+	t.Setenv("PATH", "/usr/bin:/bin")
+	cachePath := filepath.Join(t.TempDir(), "check-cache.json")
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+
+	a := &countingCheckAdapter{
+		name:   "uv",
+		detect: true,
+		info:   adapters.UpdateInfo{CurrentVersion: "0.5.0", LatestVersion: "0.5.0"},
+	}
+
+	eng := New(nil, platform.OSLinux, WithAdapters([]adapters.Adapter{a}), WithCheckCache(cachePath, 30*time.Second))
+	eng.checkCache.nowFn = func() time.Time { return now }
+
+	if _, err := eng.Check(context.Background(), []adapters.Adapter{a}, nil); err != nil {
+		t.Fatalf("initial Check() error = %v", err)
+	}
+	if got := a.calls.Load(); got != 1 {
+		t.Fatalf("calls = %d, want 1", got)
+	}
+
+	// Advance past TTL -> cache miss
+	now = now.Add(31 * time.Second)
+	if _, err := eng.Check(context.Background(), []adapters.Adapter{a}, nil); err != nil {
+		t.Fatalf("expired Check() error = %v", err)
+	}
+	if got := a.calls.Load(); got != 2 {
+		t.Fatalf("expired TTL calls = %d, want 2", got)
+	}
+
+	// Change PATH -> cache miss even within TTL
+	t.Setenv("PATH", "/custom/bin:/usr/bin")
+	if _, err := eng.Check(context.Background(), []adapters.Adapter{a}, nil); err != nil {
+		t.Fatalf("PATH-changed Check() error = %v", err)
+	}
+	if got := a.calls.Load(); got != 3 {
+		t.Fatalf("PATH-changed calls = %d, want 3", got)
+	}
+}
+
+func TestCheckCache_SkipsFailuresAndInvalidateClears(t *testing.T) {
+	t.Setenv("PATH", "/usr/bin:/bin")
+	cachePath := filepath.Join(t.TempDir(), "check-cache.json")
+
+	failing := &countingCheckAdapter{name: "bad", detect: true, err: errors.New("network down")}
+	skipped := &countingCheckAdapter{name: "absent", detect: false}
+	healthy := &countingCheckAdapter{name: "go", detect: true, info: adapters.UpdateInfo{CurrentVersion: "1.22.0", LatestVersion: "1.22.0"}}
+
+	list := []adapters.Adapter{failing, skipped, healthy}
+	eng := New(nil, platform.OSLinux, WithAdapters(list), WithCheckCache(cachePath, 60*time.Second))
+
+	if _, err := eng.Check(context.Background(), list, nil); err != nil {
+		t.Fatalf("first Check() error = %v", err)
+	}
+	if _, err := eng.Check(context.Background(), list, nil); err != nil {
+		t.Fatalf("second Check() error = %v", err)
+	}
+
+	if got := failing.calls.Load(); got != 2 {
+		t.Errorf("failing adapter must not be cached (calls=%d, want 2)", got)
+	}
+	if got := healthy.calls.Load(); got != 1 {
+		t.Errorf("healthy adapter should be cached (calls=%d, want 1)", got)
+	}
+
+	eng.InvalidateCheckCache()
+	if _, err := eng.Check(context.Background(), list, nil); err != nil {
+		t.Fatalf("post-invalidate Check() error = %v", err)
+	}
+	if got := healthy.calls.Load(); got != 2 {
+		t.Errorf("post-invalidate healthy calls = %d, want 2", got)
+	}
+}
+
+func TestCheckCache_CorruptFileFallsBack(t *testing.T) {
+	cachePath := filepath.Join(t.TempDir(), "check-cache.json")
+	if err := os.WriteFile(cachePath, []byte("{not valid json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	a := &countingCheckAdapter{
+		name:   "bun",
+		detect: true,
+		info:   adapters.UpdateInfo{CurrentVersion: "1.1.0", LatestVersion: "1.1.0"},
+	}
+	eng := New(nil, platform.OSLinux, WithAdapters([]adapters.Adapter{a}), WithCheckCache(cachePath, 60*time.Second))
+	outcomes, err := eng.Check(context.Background(), []adapters.Adapter{a}, nil)
+	if err != nil {
+		t.Fatalf("Check() with corrupt cache error = %v", err)
+	}
+	if outcomes[0].Status != StatusCurrent || a.calls.Load() != 1 {
+		t.Fatalf("expected live fallback on corrupt cache, got status=%v calls=%d", outcomes[0].Status, a.calls.Load())
+	}
+}
