@@ -2,6 +2,7 @@ package engine
 
 import (
 	"runtime"
+	"time"
 
 	"github.com/JhnFrankz/upp/internal/adapters"
 	"github.com/JhnFrankz/upp/internal/config"
@@ -13,6 +14,7 @@ type Engine struct {
 	osName     string
 	numWorkers int
 	adapters   []adapters.Adapter
+	checkCache *checkCache
 }
 
 // Option configures an Engine instance.
@@ -43,6 +45,22 @@ func WithConcurrency(workers int) Option {
 func WithAdapters(adapters []adapters.Adapter) Option {
 	return func(e *Engine) {
 		e.adapters = adapters
+	}
+}
+
+// WithCheckCache enables short-TTL on-disk caching of successful check
+// outcomes at path. A non-positive ttl or empty path leaves caching disabled.
+func WithCheckCache(path string, ttl time.Duration) Option {
+	return func(e *Engine) {
+		e.checkCache = newCheckCache(path, ttl)
+	}
+}
+
+// InvalidateCheckCache removes any persisted check cache entries so the next
+// Check queries adapters live.
+func (e *Engine) InvalidateCheckCache() {
+	if e != nil && e.checkCache != nil {
+		e.checkCache.Invalidate()
 	}
 }
 

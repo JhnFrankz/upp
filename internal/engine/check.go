@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/JhnFrankz/upp/internal/adapters"
+	"github.com/JhnFrankz/upp/internal/security"
 )
 
 // TimeoutErr maps a context deadline exceeded onto a structured error naming
@@ -129,50 +130,77 @@ func (e *Engine) Check(ctx context.Context, adapterList []adapters.Adapter, onPr
 		return outcomes, nil
 	}
 
-	workers := e.numWorkers
-	if workers < 1 {
-		workers = CalculateWorkerCount(runtime.NumCPU())
+	var cached map[string]cachedOutcome
+	if e.checkCache != nil {
+		cached = e.checkCache.Load(e.osName)
 	}
-	workerCount := min(workers, total)
 
-	jobs := make(chan checkJob, total)
+	misses := make([]checkJob, 0, total)
 	for i, a := range adapterList {
-		jobs <- checkJob{index: i, adapter: a}
+		id := adapterCheckID(a)
+		if e.checkCache != nil && id != "" && !security.CheckNeedsConsent(a.Info().CheckCommand) {
+			if entry, ok := cached[id]; ok {
+				oc := entry.toCheckOutcome()
+				outcomes[i] = oc
+				if onProgress != nil {
+					onProgress(CheckProgress{
+						Index:   i,
+						Total:   total,
+						Outcome: oc,
+					})
+				}
+				continue
+			}
+		}
+		misses = append(misses, checkJob{index: i, adapter: a})
 	}
-	close(jobs)
 
-	var wg sync.WaitGroup
-	var progressMu sync.Mutex
+	if len(misses) > 0 {
+		workers := e.numWorkers
+		if workers < 1 {
+			workers = CalculateWorkerCount(runtime.NumCPU())
+		}
+		workerCount := min(workers, len(misses))
 
-	for w := 0; w < workerCount; w++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case job, ok := <-jobs:
-					if !ok {
+		jobs := make(chan checkJob, len(misses))
+		for _, job := range misses {
+			jobs <- job
+		}
+		close(jobs)
+
+		var wg sync.WaitGroup
+		var progressMu sync.Mutex
+
+		for w := 0; w < workerCount; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for {
+					select {
+					case <-ctx.Done():
 						return
-					}
-					oc := safeCheck(ctx, job.adapter)
-					outcomes[job.index] = oc
-					if onProgress != nil {
-						progressMu.Lock()
-						onProgress(CheckProgress{
-							Index:   job.index,
-							Total:   total,
-							Outcome: oc,
-						})
-						progressMu.Unlock()
+					case job, ok := <-jobs:
+						if !ok {
+							return
+						}
+						oc := safeCheck(ctx, job.adapter)
+						outcomes[job.index] = oc
+						if onProgress != nil {
+							progressMu.Lock()
+							onProgress(CheckProgress{
+								Index:   job.index,
+								Total:   total,
+								Outcome: oc,
+							})
+							progressMu.Unlock()
+						}
 					}
 				}
-			}
-		}()
-	}
+			}()
+		}
 
-	wg.Wait()
+		wg.Wait()
+	}
 
 	if ctx.Err() != nil {
 		for i, a := range adapterList {
@@ -195,6 +223,41 @@ func (e *Engine) Check(ctx context.Context, adapterList []adapters.Adapter, onPr
 			}
 		}
 		return outcomes, ctx.Err()
+	}
+
+	if e.checkCache != nil && len(misses) > 0 {
+		now := e.checkCache.now()
+		merged := make(map[string]cachedOutcome, len(cached)+len(misses))
+		for k, v := range cached {
+			merged[k] = v
+		}
+		updated := false
+		for _, job := range misses {
+			oc := outcomes[job.index]
+			if oc.Status != StatusCurrent && oc.Status != StatusAvailable {
+				continue
+			}
+			if security.CheckNeedsConsent(job.adapter.Info().CheckCommand) {
+				continue
+			}
+			id := adapterCheckID(job.adapter)
+			if id == "" {
+				continue
+			}
+			merged[id] = cachedOutcome{
+				ToolID:          oc.ToolID,
+				ToolName:        oc.ToolName,
+				Status:          oc.Status,
+				CurrentVersion:  oc.CurrentVersion,
+				LatestVersion:   oc.LatestVersion,
+				UpdateAvailable: oc.UpdateAvailable,
+				CheckedAt:       now,
+			}
+			updated = true
+		}
+		if updated {
+			e.checkCache.Save(e.osName, merged)
+		}
 	}
 
 	return outcomes, nil
