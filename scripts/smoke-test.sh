@@ -82,27 +82,6 @@ run_test_with_output() {
     fi
 }
 
-run_test_without_output() {
-    local name="$1"
-    local unexpected="$2"
-    shift 2
-    local output
-    local exit_code=0
-
-    output=$("$@" 2>&1) || exit_code=$?
-
-    if [ "$exit_code" -ne 0 ]; then
-        fail "$name" "exit code: $exit_code"
-        return
-    fi
-
-    if echo "$output" | grep -q "$unexpected"; then
-        fail "$name" "did not expect '$unexpected' in output"
-    else
-        pass "$name"
-    fi
-}
-
 run_test_exit_code() {
     local name="$1"
     local expected_exit="$2"
@@ -139,19 +118,81 @@ if [ ! -x "$BINARY" ]; then
     exit 1
 fi
 
+SMOKE_HOME=""
+TMPDIR_BARE=""
+TMPDIR_INIT=""
+
+cleanup() {
+    rm -rf "$SMOKE_HOME" "$TMPDIR_BARE" "$TMPDIR_INIT"
+}
+trap cleanup EXIT
+
 # --- Tests ---
 
 echo "Running smoke tests..."
 echo ""
 
-# Test 1: --help and --version
+# Create a hermetic HOME with all official tools disabled so read-only CLI
+# checks (list, update --dry-run, doctor) never invoke host package managers
+# or external networks on CI runners.
+SMOKE_HOME=$(mktemp -d)
+mkdir -p "$SMOKE_HOME/.config/upp"
+cat > "$SMOKE_HOME/.config/upp/config.toml" <<'EOF'
+version = 1
+
+[tools.apt]
+enabled = false
+
+[tools.brew]
+enabled = false
+
+[tools.pacman]
+enabled = false
+
+[tools.winget]
+enabled = false
+
+[tools.scoop]
+enabled = false
+
+[tools.nvm]
+enabled = false
+
+[tools.npm]
+enabled = false
+
+[tools.pnpm]
+enabled = false
+
+[tools.bun]
+enabled = false
+
+[tools.uv]
+enabled = false
+
+[tools.gh]
+enabled = false
+
+[tools.docker]
+enabled = false
+
+[tools.go]
+enabled = false
+
+[tools.opencode]
+enabled = false
+EOF
+export HOME="$SMOKE_HOME"
+
+# Test 1: --help and --version (capture --help once to avoid redundant spawns)
 echo "1. Basic flags & 2-group help"
-run_test_with_output "upp --help (Commands group)" "Commands" "$BINARY" --help
-run_test_with_output "upp --help (Maintenance group)" "Maintenance" "$BINARY" --help
-run_test_without_output "upp --help (no legacy Tool Commands)" "Tool Commands" "$BINARY" --help
-run_test_without_output "upp --help (no legacy Config Commands)" "Config Commands" "$BINARY" --help
-run_test_without_output "upp --help (no export)" "export" "$BINARY" --help
-run_test_without_output "upp --help (no import)" "import" "$BINARY" --help
+HELP_OUT=$("$BINARY" --help 2>&1) || true
+if echo "$HELP_OUT" | grep -q "Commands"; then pass "upp --help (Commands group)"; else fail "upp --help (Commands group)" "expected 'Commands' in output"; fi
+if echo "$HELP_OUT" | grep -q "Maintenance"; then pass "upp --help (Maintenance group)"; else fail "upp --help (Maintenance group)" "expected 'Maintenance' in output"; fi
+if echo "$HELP_OUT" | grep -q "Tool Commands"; then fail "upp --help (no legacy Tool Commands)" "did not expect 'Tool Commands' in output"; else pass "upp --help (no legacy Tool Commands)"; fi
+if echo "$HELP_OUT" | grep -q "Config Commands"; then fail "upp --help (no legacy Config Commands)" "did not expect 'Config Commands' in output"; else pass "upp --help (no legacy Config Commands)"; fi
+if echo "$HELP_OUT" | grep -q "export"; then fail "upp --help (no export)" "did not expect 'export' in output"; else pass "upp --help (no export)"; fi
+if echo "$HELP_OUT" | grep -q "import"; then fail "upp --help (no import)" "did not expect 'import' in output"; else pass "upp --help (no import)"; fi
 run_test_with_output "upp --version" "upp version" "$BINARY" --version
 
 # Test 2: Subcommand help
@@ -166,15 +207,16 @@ run_test_with_output "upp self-update --help" "Check for a newer upp release" "$
 echo ""
 echo "3. Bare invocation dashboard"
 TMPDIR_BARE=$(mktemp -d)
-HOME_ORIG="${HOME:-}"
 export HOME="$TMPDIR_BARE"
 run_test_with_output "bare upp (no config -> guidance)" "No configuration found" "$BINARY"
 run_test_with_output "bare upp (no config -> prompt init)" "upp init" "$BINARY"
-"$BINARY" init --ci >/dev/null 2>&1 || true
+mkdir -p "$TMPDIR_BARE/.config/upp"
+printf 'version = 1\n' > "$TMPDIR_BARE/.config/upp/config.toml"
 run_test_with_output "bare upp (with config -> dashboard banner)" "upp" "$BINARY"
 run_test_with_output "bare upp (with config -> commands guide)" "Commands:" "$BINARY"
-export HOME="${HOME_ORIG:-$HOME}"
+export HOME="$SMOKE_HOME"
 rm -rf "$TMPDIR_BARE"
+TMPDIR_BARE=""
 
 # Test 4: list command
 echo ""
@@ -191,10 +233,9 @@ run_test_exit_code "upp check (pruned, exit 1)" 1 "$BINARY" check
 echo ""
 echo "6. Init --ci"
 TMPDIR_INIT=$(mktemp -d)
-HOME_ORIG="${HOME:-}"
 export HOME="$TMPDIR_INIT"
 run_test "upp init --ci" "$BINARY" init --ci
-export HOME="${HOME_ORIG:-$HOME}"
+export HOME="$SMOKE_HOME"
 
 # Verify config was created
 CONFIG_DIR="$TMPDIR_INIT/.config/upp"
@@ -204,6 +245,7 @@ else
     fail "Config file not created"
 fi
 rm -rf "$TMPDIR_INIT"
+TMPDIR_INIT=""
 
 # Test 7: Quiet flag and shorthand (-q) on the dry-run query surface
 echo ""

@@ -11,6 +11,13 @@ on:
     branches: [main]
     tags: ['v*']
   pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'openspec/**'
+      - '.editorconfig'
+      - '.gitignore'
+      - '.gitattributes'
+      - 'LICENSE'
   workflow_dispatch:
 
 permissions:
@@ -49,18 +56,12 @@ jobs:
           go-version: '1.24'
           cache: true
 
-      - name: Vet
-        run: go vet ./...
-
       - name: Format gate
         if: runner.os == 'Linux'
         run: test -z "$(gofmt -s -l .)"
 
-      - name: Unit tests
-        run: go test ./... -count=1
-
-      - name: Race tests
-        run: go test ./... -count=1 -race
+      - name: Test & Race
+        run: go test -race -count=1 ./...
 
       - name: Build
         run: go build -trimpath ./cmd/upp
@@ -84,7 +85,7 @@ jobs:
           cache: true
 
       - name: golangci-lint
-        uses: golangci/golangci-lint-action@v7
+        uses: golangci/golangci-lint-action@v9
         with:
           # Pinned to the version used for the local lint run (golangci-lint v2
           # migration 2026-08-18; bumped to v2.13.2 on 2026-09-11 to match the
@@ -124,7 +125,7 @@ jobs:
           cache: true
 
       - name: Build release assets
-        run: make release
+        run: make -j"$(nproc)" release
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
