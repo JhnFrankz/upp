@@ -179,3 +179,32 @@ func TestDetectPrivileges(t *testing.T) {
 		})
 	}
 }
+
+func TestContainsWordFold(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		s    string
+		word string
+		want bool
+	}{
+		{"sudo apt update", "sudo", true},
+		{"SUDO apt update", "sudo", true},
+		{"/usr/bin/sudo -n ls", "sudo", true},
+		{"echo foo;sudo", "sudo", true},
+		{"sudoers", "sudo", false},
+		{"mysudo", "sudo", false},
+		{"sudo_helper", "sudo", false},
+		{"sudo1", "sudo", false},
+		{"eval \"$(mise activate)\"", "eval", true},
+		{"EVAL foo", "eval", true},
+		{"eval_hook", "eval", false},
+		{"reval", "eval", false},
+		{"", "sudo", false},
+		{"sudo", "", false},
+	}
+	for _, tt := range tests {
+		if got := containsWordFold(tt.s, tt.word); got != tt.want {
+			t.Errorf("containsWordFold(%q, %q) = %v, want %v", tt.s, tt.word, got, tt.want)
+		}
+	}
+}

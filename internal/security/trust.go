@@ -5,6 +5,7 @@ package security
 import (
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/JhnFrankz/upp/internal/platform"
 )
@@ -67,8 +68,6 @@ func (r RiskLevel) String() string {
 	}
 }
 
-var reEval = regexp.MustCompile(`(?i)\beval\b`)
-
 // HighRiskKeywords are substrings that immediately classify a command as high risk.
 var HighRiskKeywords = []string{
 	"rm -rf",
@@ -109,7 +108,7 @@ func syncRiskKeywordsLower() {
 // ClassifyCommand uses a hybrid approach to determine the risk level of a command.
 // It checks keyword matching first, then pattern matching for chaining/piping.
 func ClassifyCommand(cmd string) RiskLevel {
-	if platform.ContainsFold(cmd, "eval") && reEval.MatchString(cmd) {
+	if containsWordFold(cmd, "eval") {
 		return RiskHigh
 	}
 	if len(DetectPrivileges(cmd)) > 0 {
@@ -214,15 +213,25 @@ func hasPipe(cmd string) bool {
 	return false
 }
 
-var rePipeShell = regexp.MustCompile(
-	`(?i)^(?:\s*(?:sudo|gsudo|doas|pkexec)\s+)?` +
-		`(?:\s*['"]?(?:[\w.:/\\ -]+[/\\])?env(?:\.exe)?['"]?(?:\s+-\S+)*\s+)?` +
-		`(?:[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|\S*)\s+)*` +
-		`(?:(?:command|exec|builtin)\s+)*` +
-		`\\?['"]?(?:[\w.:/\\ -]+[/\\])?` +
-		`(?:sh|bash|zsh|fish|dash|ksh|ash|powershell|pwsh|cmd|python3|python|node|ruby|perl|xargs)` +
-		`(?:\.exe)?['"]?(?:$|[\s;&|<>'"])`,
+var (
+	rePipeShellOnce sync.Once
+	rePipeShellVal  *regexp.Regexp
 )
+
+func getRePipeShell() *regexp.Regexp {
+	rePipeShellOnce.Do(func() {
+		rePipeShellVal = regexp.MustCompile(
+			`(?i)^(?:\s*(?:sudo|gsudo|doas|pkexec)\s+)?` +
+				`(?:\s*['"]?(?:[\w.:/\\ -]+[/\\])?env(?:\.exe)?['"]?(?:\s+-\S+)*\s+)?` +
+				`(?:[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|\S*)\s+)*` +
+				`(?:(?:command|exec|builtin)\s+)*` +
+				`\\?['"]?(?:[\w.:/\\ -]+[/\\])?` +
+				`(?:sh|bash|zsh|fish|dash|ksh|ash|powershell|pwsh|cmd|python3|python|node|ruby|perl|xargs)` +
+				`(?:\.exe)?['"]?(?:$|[\s;&|<>'"])`,
+		)
+	})
+	return rePipeShellVal
+}
 
 // hasPipeToShell detects piping output to a shell or script interpreter,
 // ensuring token/word boundaries after the interpreter name to avoid false
@@ -252,7 +261,7 @@ func hasPipeToShell(cmd string) bool {
 		}
 
 		right := strings.TrimLeft(cmd[start:], " \t")
-		if rePipeShell.MatchString(right) {
+		if getRePipeShell().MatchString(right) {
 			return true
 		}
 	}

@@ -2,23 +2,93 @@ package security
 
 import (
 	"regexp"
+	"sync"
 
 	"github.com/JhnFrankz/upp/internal/platform"
 )
 
 var (
-	reSudo   = regexp.MustCompile(`(?i)\bsudo\b`)
-	reGsudo  = regexp.MustCompile(`(?i)\bgsudo\b`)
-	reDoas   = regexp.MustCompile(`(?i)\bdoas\b`)
-	rePkexec = regexp.MustCompile(`(?i)\bpkexec\b`)
-	reSu     = regexp.MustCompile(
-		`(?i)(?:^|[;&|(\n` + "`" + `])\s*` +
-			`(?:(?:sudo|gsudo|doas|pkexec|command|exec|builtin)\s+|env\s+(?:-\S+\s+)*|[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|\S*)\s+)*` +
-			`(?:[\w./-]+/)?su(?:$|\s|[;&|)\n` + "`" + `])`,
-	)
-	reRunas = regexp.MustCompile(`(?i)\brunas(\b|admin)`)
-	reAdmin = regexp.MustCompile(`(?i)(?:runasadmin(?:istrator)?|/user:admin(?:istrator)?|(?:^|[\s;|&(\n` + "`" + `-])admin(?:istrator)?(?:$|[\s;|&)\n` + "`" + `-]))`)
+	reSuOnce    sync.Once
+	reSuVal     *regexp.Regexp
+	reRunasOnce sync.Once
+	reRunasVal  *regexp.Regexp
+	reAdminOnce sync.Once
+	reAdminVal  *regexp.Regexp
 )
+
+func getReSu() *regexp.Regexp {
+	reSuOnce.Do(func() {
+		reSuVal = regexp.MustCompile(
+			`(?i)(?:^|[;&|(\n` + "`" + `])\s*` +
+				`(?:(?:sudo|gsudo|doas|pkexec|command|exec|builtin)\s+|env\s+(?:-\S+\s+)*|[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|\S*)\s+)*` +
+				`(?:[\w./-]+/)?su(?:$|\s|[;&|)\n` + "`" + `])`,
+		)
+	})
+	return reSuVal
+}
+
+func getReRunas() *regexp.Regexp {
+	reRunasOnce.Do(func() {
+		reRunasVal = regexp.MustCompile(`(?i)\brunas(\b|admin)`)
+	})
+	return reRunasVal
+}
+
+func getReAdmin() *regexp.Regexp {
+	reAdminOnce.Do(func() {
+		reAdminVal = regexp.MustCompile(`(?i)(?:runasadmin(?:istrator)?|/user:admin(?:istrator)?|(?:^|[\s;|&(\n` + "`" + `-])admin(?:istrator)?(?:$|[\s;|&)\n` + "`" + `-]))`)
+	})
+	return reAdminVal
+}
+
+func isWordByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+func equalFoldASCII(a, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := 0; i < len(a); i++ {
+		ca, cb := a[i], b[i]
+		if ca == cb {
+			continue
+		}
+		if ca >= 'A' && ca <= 'Z' {
+			ca += 'a' - 'A'
+		}
+		if cb >= 'A' && cb <= 'Z' {
+			cb += 'a' - 'A'
+		}
+		if ca != cb {
+			return false
+		}
+	}
+	return true
+}
+
+// containsWordFold reports whether s contains word (ASCII) as a standalone word
+// token bounded by non-[A-Za-z0-9_] bytes, matching (?i)\b<word>\b without
+// allocating or compiling a regexp.
+func containsWordFold(s, word string) bool {
+	if len(word) == 0 || len(s) < len(word) {
+		return false
+	}
+	limit := len(s) - len(word)
+	for i := 0; i <= limit; i++ {
+		if i > 0 && isWordByte(s[i-1]) {
+			continue
+		}
+		end := i + len(word)
+		if end < len(s) && isWordByte(s[end]) {
+			continue
+		}
+		if equalFoldASCII(s[i:end], word) {
+			return true
+		}
+	}
+	return false
+}
 
 // DetectPrivileges inspects a command string for privilege escalation tokens.
 // It detects Unix privilege escalators (sudo, doas, pkexec, su) and Windows
@@ -26,25 +96,25 @@ var (
 func DetectPrivileges(cmd string) []string {
 	var privs []string
 
-	if platform.ContainsFold(cmd, "sudo") && reSudo.MatchString(cmd) {
+	if containsWordFold(cmd, "sudo") {
 		privs = append(privs, "sudo")
 	}
-	if platform.ContainsFold(cmd, "gsudo") && reGsudo.MatchString(cmd) {
+	if containsWordFold(cmd, "gsudo") {
 		privs = append(privs, "gsudo")
 	}
-	if platform.ContainsFold(cmd, "doas") && reDoas.MatchString(cmd) {
+	if containsWordFold(cmd, "doas") {
 		privs = append(privs, "doas")
 	}
-	if platform.ContainsFold(cmd, "pkexec") && rePkexec.MatchString(cmd) {
+	if containsWordFold(cmd, "pkexec") {
 		privs = append(privs, "pkexec")
 	}
-	if platform.ContainsFold(cmd, "su") && reSu.MatchString(cmd) {
+	if platform.ContainsFold(cmd, "su") && getReSu().MatchString(cmd) {
 		privs = append(privs, "su")
 	}
-	if platform.ContainsFold(cmd, "runas") && reRunas.MatchString(cmd) {
+	if platform.ContainsFold(cmd, "runas") && getReRunas().MatchString(cmd) {
 		privs = append(privs, "runas")
 	}
-	if platform.ContainsFold(cmd, "admin") && reAdmin.MatchString(cmd) {
+	if platform.ContainsFold(cmd, "admin") && getReAdmin().MatchString(cmd) {
 		privs = append(privs, "admin")
 	}
 	return privs
