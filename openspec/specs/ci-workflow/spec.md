@@ -30,7 +30,8 @@ Every CI job MUST declare a `timeout-minutes` limit: `test` 15, `lint` 10, `rele
 The `test` job MUST execute across a multiplatform matrix covering Linux (`ubuntu-latest`), macOS (`macos-latest`), and Windows (`windows-latest`) with `fail-fast: false` to ensure complete visibility of test outcomes on each platform.
 
 Execution invariants:
-- **Universal verification**: Each platform runner MUST execute `go vet ./...`, `go test ./... -count=1`, and `go test ./... -count=1 -race`.
+- **Universal verification**: Each platform runner MUST execute `go test -race -count=1 ./...` in a single pass (covering unit tests, race detection, and Go's built-in `vet` pass across all packages, alongside `golangci-lint`'s `govet` in the `lint` job).
+- **Docs-only PR skip**: Pull requests touching only documentation or editor/git metadata (`**.md`, `openspec/**`, `.editorconfig`, `.gitignore`, `.gitattributes`, `LICENSE`) MAY skip CI via `paths-ignore`.
 - **Native compilation**: Each platform runner MUST compile the binary natively via `go build -trimpath ./cmd/upp` without dependency on external build tools (such as `make` on Windows).
 - **Format gate**: The `gofmt -s -l` gate MUST execute on Linux (`runner.os == 'Linux'`) to enforce formatting standards without platform-specific shell syntax conflicts on Windows runners.
 - **End-to-end smoke tests**: The `scripts/smoke-test.sh` gate MUST execute on POSIX platforms (Linux and macOS via `runner.os != 'Windows'`).
