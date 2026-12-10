@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -110,5 +111,16 @@ func TestInit_OverwritePrompt_CaseInsensitive(t *testing.T) {
 				t.Errorf("expected overwrite removing sentinel, but sentinel remains for input %q", tc.input)
 			}
 		})
+	}
+}
+
+func TestInit_CanceledContext(t *testing.T) {
+	probeHome(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	err := runInit(ctx, &GlobalFlags{CI: true}, initDeps{})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("runInit(canceled) error = %v, want context.Canceled", err)
 	}
 }
