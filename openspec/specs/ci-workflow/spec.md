@@ -27,23 +27,22 @@ Every CI job MUST declare a `timeout-minutes` limit: `test` 15, `lint` 10, `rele
 
 ### Requirement: Multiplatform Test Matrix
 
-The `test` job MUST execute across a multiplatform matrix covering Linux (`ubuntu-latest`), macOS (`macos-latest`), and Windows (`windows-latest`) with `fail-fast: false` to ensure complete visibility of test outcomes on each platform.
+The `test` job MUST execute on Linux (`ubuntu-latest`) and Windows (`windows-latest`) with `fail-fast: false` on every PR and push, while native macOS execution (`test-macos` on `macos-latest`) MUST run on tag pushes (`refs/tags/v*`) and `workflow_dispatch` so PRs avoid hosted macOS runner queue timeouts without sacrificing release safety.
 
 Execution invariants:
-- **Universal verification**: Each platform runner MUST execute `go test -race -count=1 ./...` in a single pass (covering unit tests, race detection, and Go's built-in `vet` pass across all packages, alongside `golangci-lint`'s `govet` in the `lint` job).
+- **Linux verification**: `ubuntu-latest` MUST execute `gofmt -s -l`, `go test -race -count=1 ./...` (unit tests, race detection, and Go's built-in `vet`), macOS cross-verification (`GOOS=darwin go vet ./... && GOOS=darwin GOARCH=arm64 go build -trimpath -o /dev/null ./cmd/upp`), native build (`go build -trimpath ./cmd/upp`), and `scripts/smoke-test.sh --skip-build`.
+- **Windows verification**: `windows-latest` MUST execute `go test -count=1 ./...` (unit tests and built-in `vet`) and native build (`go build -trimpath ./cmd/upp`).
+- **Native macOS verification**: On tag pushes (`refs/tags/v*`) and `workflow_dispatch`, `test-macos` MUST execute `go test -race -count=1 ./...`, native build, and `scripts/smoke-test.sh --skip-build`.
 - **Docs-only PR skip**: Pull requests touching only documentation or editor/git metadata (`**.md`, `openspec/**`, `.editorconfig`, `.gitignore`, `.gitattributes`, `LICENSE`) MAY skip CI via `paths-ignore`.
-- **Native compilation**: Each platform runner MUST compile the binary natively via `go build -trimpath ./cmd/upp` without dependency on external build tools (such as `make` on Windows).
-- **Format gate**: The `gofmt -s -l` gate MUST execute on Linux (`runner.os == 'Linux'`) to enforce formatting standards without platform-specific shell syntax conflicts on Windows runners.
-- **End-to-end smoke tests**: The `scripts/smoke-test.sh` gate MUST execute on POSIX platforms (Linux and macOS via `runner.os != 'Windows'`).
-- **Release dependency**: The `release` job MUST depend on `test` and `lint` (`needs: [test, lint]`), requiring all matrix platforms to pass before packaging or publishing assets.
+- **Release dependency**: The `release` job MUST depend on `test`, `test-macos`, and `lint` (`needs: [test, test-macos, lint]`), requiring all platform checks to pass before packaging or publishing assets.
 
 | Scenario | GIVEN | WHEN | THEN |
 |----------|-------|------|------|
-| Multiplatform test run | PR or push to main | CI triggers `test` job | Separate runners spawn for `ubuntu-latest`, `macos-latest`, and `windows-latest` |
+| PR / main push test run | PR or push to main | CI triggers `test` job | `ubuntu-latest` (unit+race+darwin cross-check+smoke) and `windows-latest` (unit+build) run; native `macos-latest` skipped |
+| Release / dispatch test run | Tag `v*` pushed or `workflow_dispatch` | CI triggers | `test` (`ubuntu-latest`, `windows-latest`), `test-macos` (`macos-latest`), and `lint` all run before `release` |
 | Native build on Windows | `windows-latest` runner executes | Build step runs | `go build -trimpath ./cmd/upp` succeeds, producing `upp.exe` |
-| Smoke test on POSIX | Linux or macOS runner executes | Smoke test step runs | `scripts/smoke-test.sh --skip-build` executes and validates CLI contract |
-| Smoke test skipped on Windows | `windows-latest` runner executes | Smoke test step evaluated | Step skipped via `runner.os != 'Windows'` |
-| Test failure on one OS | Failure on macOS runner with passing Linux/Windows | Matrix executes | `fail-fast: false` allows other runners to finish; overall run fails |
+| Smoke test on Linux | Linux runner executes | Smoke test step runs | `scripts/smoke-test.sh --skip-build` executes and validates CLI contract |
+| Test failure on one OS | Failure on Windows runner with passing Linux | Matrix executes | `fail-fast: false` allows other runners to finish; overall run fails |
 
 ### Requirement: Script and Workflow Static Checks
 
