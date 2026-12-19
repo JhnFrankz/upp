@@ -159,7 +159,8 @@ func checkToolPaths(results []CheckResult, deps DoctorDeps) []CheckResult {
 			if !tCfg.Enabled || tCfg.Defaulted {
 				continue
 			}
-			_, isCustom := cfg.Custom[name]
+			_, hasCustom := cfg.Custom[name]
+			isCustom := hasCustom && !catalog.IsOfficial(name)
 			if !isToolSupportedOnPlatform(name, tCfg, isCustom, deps.Platform.OS) {
 				continue
 			}
@@ -169,6 +170,9 @@ func checkToolPaths(results []CheckResult, deps DoctorDeps) []CheckResult {
 		if len(cfg.Custom) > 0 {
 			customBinaries = make(map[string]string, len(cfg.Custom))
 			for name, custom := range cfg.Custom {
+				if catalog.IsOfficial(name) {
+					continue
+				}
 				var tCfg config.ToolConfig
 				if cfg.Tools != nil {
 					var exists bool

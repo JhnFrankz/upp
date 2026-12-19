@@ -1687,3 +1687,50 @@ func TestCheckLockOpenError_ENOENTReturnsOK(t *testing.T) {
 		t.Errorf("status = %v, want SeverityOK on concurrent lock removal", res.Status)
 	}
 }
+
+func TestCheckToolPaths_IgnoresCollidingCustomEntries(t *testing.T) {
+	cfg := config.DefaultConfig()
+	config.ApplyDefaults(cfg)
+	cfg.Tools["go"] = config.ToolConfig{Enabled: true}
+	cfg.Custom["go"] = config.CustomTool{Command: "echo colliding-custom-go"}
+	cfg.Custom["winget"] = config.CustomTool{Command: "echo colliding-off-platform-winget"}
+
+	var probed []string
+	deps := DoctorDeps{
+		Platform: platform.Platform{OS: platform.OSLinux, Arch: "amd64"},
+		LoadConfig: func() (*config.Config, []string, error) {
+			return cfg, nil, nil
+		},
+		LookPath: func(name string) (string, error) {
+			probed = append(probed, name)
+			if name == "go" {
+				return "/usr/local/go/bin/go", nil
+			}
+			return "", os.ErrNotExist
+		},
+		FindAllPaths: func(name string) []string {
+			if name == "go" {
+				return []string{"/usr/local/go/bin/go"}
+			}
+			return nil
+		},
+	}
+
+	results := checkToolPaths(nil, deps)
+	for _, p := range probed {
+		if p == "echo" {
+			t.Errorf("doctor probed colliding custom binary %q; official tools must take precedence", p)
+		}
+		if p == "winget" {
+			t.Errorf("doctor probed off-platform colliding custom tool %q on linux", p)
+		}
+	}
+	for _, r := range results {
+		if r.Name == "winget" {
+			t.Errorf("doctor reported off-platform colliding tool %q on linux: %+v", r.Name, r)
+		}
+		if r.Name == "go" && strings.Contains(r.Message, "echo") {
+			t.Errorf("doctor reported colliding custom binary for go: %+v", r)
+		}
+	}
+}

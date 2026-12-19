@@ -55,11 +55,9 @@ func runDashboard(gf *GlobalFlags, version string, w io.Writer, deps dashboardDe
 
 	// Count enabled tools vs available platform catalog tools + custom tools
 	names := catalog.ToolNamesForPlatform(p.OS)
-	officialSet := make(map[string]bool, len(names))
 
 	enabledCount := 0
 	for _, name := range names {
-		officialSet[name] = true
 		tCfg, ok := cfg.Tools[name]
 		if !ok || (tCfg.Enabled && platform.SupportsPlatform(tCfg.Platforms, p.OS)) {
 			enabledCount++
@@ -68,7 +66,7 @@ func runDashboard(gf *GlobalFlags, version string, w io.Writer, deps dashboardDe
 
 	totalAvailable := len(names)
 	for name := range cfg.Custom {
-		if officialSet[name] {
+		if catalog.IsOfficial(name) {
 			continue
 		}
 		tCfg, ok := cfg.Tools[name]
