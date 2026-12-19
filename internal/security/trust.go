@@ -70,8 +70,6 @@ func (r RiskLevel) String() string {
 
 // HighRiskKeywords are substrings that immediately classify a command as high risk.
 var HighRiskKeywords = []string{
-	"rm -rf",
-	"rm -r /",
 	"curl -fsSL",
 }
 
@@ -122,11 +120,11 @@ func ClassifyCommand(cmd string) RiskLevel {
 		}
 	}
 
-	// 2. Pattern matching — pipe to shell or process substitution is always high risk.
-	// Evaluated before medium-risk keywords so compound commands with medium-risk
-	// verbs that pipe into a shell (e.g., npm uninstall -g x && curl ... | bash)
-	// correctly evaluate to RiskHigh.
-	if hasPipeToShell(cmd) || hasProcessSubstitution(cmd) {
+	// 2. Pattern matching — pipe to shell, process substitution, or destructive
+	// rm flag permutations are always high risk. Evaluated before medium-risk
+	// keywords so compound commands with medium-risk verbs that pipe into a
+	// shell or run destructive rm correctly evaluate to RiskHigh.
+	if hasPipeToShell(cmd) || hasProcessSubstitution(cmd) || hasDestructiveRm(cmd) {
 		return RiskHigh
 	}
 
@@ -137,8 +135,8 @@ func ClassifyCommand(cmd string) RiskLevel {
 		}
 	}
 
-	// 4. Pattern matching — command chaining increases risk.
-	if hasCommandChaining(cmd) {
+	// 4. Pattern matching — command chaining or file output redirection increases risk.
+	if hasCommandChaining(cmd) || hasOutputRedirection(cmd) {
 		return RiskMedium
 	}
 
@@ -161,6 +159,161 @@ func hasProcessSubstitution(cmd string) bool {
 	return strings.Contains(cmd, "<(") || strings.Contains(cmd, ">(")
 }
 
+// hasDestructiveRm detects destructive rm invocations across flag permutations
+// (e.g. rm -fr, rm -r -f, rm --recursive --force, rm -R /) without matching
+// benign identifiers that merely contain "rm" (e.g. terraform -rf, rmtool -fr).
+func hasDestructiveRm(cmd string) bool {
+	if !containsWordFold(cmd, "rm") {
+		return false
+	}
+	segments := strings.FieldsFunc(cmd, func(r rune) bool {
+		return r == ';' || r == '&' || r == '|' || r == '\n' || r == '(' || r == ')'
+	})
+	for _, seg := range segments {
+		fields := strings.Fields(seg)
+		i := 0
+		for i < len(fields) {
+			tok := fields[i]
+			if isEnvAssignment(tok) {
+				i++
+				continue
+			}
+			base := commandBaseName(tok)
+			if base == "command" || base == "exec" || base == "builtin" || base == "env" {
+				i++
+				continue
+			}
+			break
+		}
+		if i >= len(fields) || commandBaseName(fields[i]) != "rm" {
+			continue
+		}
+		var recursive, force, targetsAbs, afterDashDash bool
+		for _, arg := range fields[i+1:] {
+			if !afterDashDash && arg == "--" {
+				afterDashDash = true
+				continue
+			}
+			if !afterDashDash && strings.HasPrefix(arg, "--") {
+				switch arg {
+				case "--recursive":
+					recursive = true
+				case "--force":
+					force = true
+				}
+				continue
+			}
+			if !afterDashDash && strings.HasPrefix(arg, "-") && len(arg) > 1 {
+				for _, ch := range arg[1:] {
+					switch ch {
+					case 'r', 'R':
+						recursive = true
+					case 'f':
+						force = true
+					}
+				}
+				continue
+			}
+			unquoted := strings.Trim(arg, `"'`)
+			if strings.HasPrefix(unquoted, "/") {
+				targetsAbs = true
+			}
+		}
+		if recursive && (force || targetsAbs) {
+			return true
+		}
+	}
+	return false
+}
+
+func isEnvAssignment(tok string) bool {
+	eq := strings.IndexByte(tok, '=')
+	if eq <= 0 {
+		return false
+	}
+	for i := 0; i < eq; i++ {
+		c := tok[i]
+		isLetter := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+		isDigit := c >= '0' && c <= '9'
+		if i == 0 && !isLetter {
+			return false
+		}
+		if !isLetter && !isDigit {
+			return false
+		}
+	}
+	return true
+}
+
+func commandBaseName(tok string) string {
+	tok = strings.Trim(tok, `"'`)
+	if idx := strings.LastIndexAny(tok, `/\`); idx >= 0 {
+		tok = tok[idx+1:]
+	}
+	return strings.ToLower(tok)
+}
+
+// hasOutputRedirection detects shell output redirection (> or >>) targeting a
+// file while ignoring benign fd duplications (2>&1, >&2, >&-) and /dev/null sinks.
+func hasOutputRedirection(cmd string) bool {
+	if !strings.ContainsRune(cmd, '>') {
+		return false
+	}
+	n := len(cmd)
+	for i := 0; i < n; i++ {
+		if cmd[i] == '\\' {
+			i++
+			continue
+		}
+		if cmd[i] != '>' {
+			continue
+		}
+		// Skip process substitution >( already classified as RiskHigh.
+		if i+1 < n && cmd[i+1] == '(' {
+			continue
+		}
+		j := i + 1
+		if j < n && cmd[j] == '>' {
+			j++
+		}
+		for j < n && (cmd[j] == ' ' || cmd[j] == '\t') {
+			j++
+		}
+		// Ignore fd duplications such as 2>&1, 1>&2, >&2, >&-.
+		if j < n && cmd[j] == '&' {
+			k := j + 1
+			if k < n && cmd[k] == '-' {
+				i = k
+				continue
+			}
+			digits := 0
+			for k < n && cmd[k] >= '0' && cmd[k] <= '9' {
+				k++
+				digits++
+			}
+			if digits > 0 {
+				i = k - 1
+				continue
+			}
+		}
+		start := j
+		for j < n {
+			c := cmd[j]
+			if c == ' ' || c == '\t' || c == ';' || c == '&' || c == '|' || c == '\n' || c == '<' || c == '>' || c == '(' || c == ')' {
+				break
+			}
+			j++
+		}
+		target := strings.Trim(cmd[start:j], `"'`)
+		if target == "/dev/null" {
+			i = j - 1
+			continue
+		}
+		return true
+	}
+	return false
+}
+
 // hasCommandChaining detects command chaining operators and generic shell pipelines.
 func hasCommandChaining(cmd string) bool {
 	if !strings.ContainsAny(cmd, "&|;$`\n") {
@@ -177,14 +330,14 @@ func hasCommandChaining(cmd string) bool {
 }
 
 // hasSingleAmpersand detects background command execution (&) while ignoring
-// &&, |&, >&, and <& redirections.
+// &&, |&, >&, &>, and <& redirections.
 func hasSingleAmpersand(cmd string) bool {
 	n := len(cmd)
 	for i := 0; i < n; i++ {
 		if cmd[i] != '&' {
 			continue
 		}
-		if i+1 < n && cmd[i+1] == '&' {
+		if i+1 < n && (cmd[i+1] == '&' || cmd[i+1] == '>') {
 			i++
 			continue
 		}

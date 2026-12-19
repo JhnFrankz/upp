@@ -74,7 +74,7 @@ func TestConfirmAction_CustomTrusted_CI(t *testing.T) {
 		want      ConfirmDecision
 	}{
 		{"low risk CI auto", RiskLow, ConfirmAuto},
-		{"medium risk CI auto", RiskMedium, ConfirmAuto},
+		{"medium risk CI error", RiskMedium, ConfirmError},
 		{"high risk CI error", RiskHigh, ConfirmError},
 	}
 
@@ -468,5 +468,56 @@ func TestPromptUser_BoundedReadAndEOF(t *testing.T) {
 	}
 	if got := ConfirmAction(cfgOversized); got != ConfirmDeny {
 		t.Errorf("ConfirmAction(oversized) = %v, want ConfirmDeny", got)
+	}
+}
+
+type readerOnly struct{ r io.Reader }
+
+func (ro readerOnly) Read(p []byte) (int, error) { return ro.r.Read(p) }
+
+func TestReadPromptLine_OverlongDrainsLine(t *testing.T) {
+	// Not parallel: shares package-level lastPromptBuf state intentionally.
+	src := &readerOnly{r: strings.NewReader(strings.Repeat("a", 5000) + "y\nn\n")}
+
+	cfg1 := ConfirmConfig{
+		ToolName:   "tool1",
+		TrustLevel: TrustCustomUntrusted,
+		RiskLevel:  RiskHigh,
+		Command:    "sudo tool1",
+		Reader:     src,
+		Writer:     io.Discard,
+	}
+	if got := ConfirmAction(cfg1); got != ConfirmDeny {
+		t.Errorf("first ConfirmAction(overlong) = %v, want ConfirmDeny", got)
+	}
+
+	cfg2 := cfg1
+	cfg2.ToolName = "tool2"
+	cfg2.Command = "sudo tool2"
+	if got := ConfirmAction(cfg2); got != ConfirmDeny {
+		t.Errorf("second ConfirmAction(after overlong) = %v, want ConfirmDeny (trailing bytes leaked)", got)
+	}
+}
+
+func TestConfirmAction_CustomTrustedMedium_CheckCmdCI(t *testing.T) {
+	t.Parallel()
+	checkCmd := "mytool --version && echo extra"
+	risk := ClassifyCommand(checkCmd)
+	if risk != RiskMedium {
+		t.Fatalf("ClassifyCommand(%q) = %v, want RiskMedium", checkCmd, risk)
+	}
+	if !CheckNeedsConsent(checkCmd) {
+		t.Fatalf("CheckNeedsConsent(%q) = false, want true", checkCmd)
+	}
+	got := ConfirmAction(ConfirmConfig{
+		ToolName:   "mytool",
+		TrustLevel: TrustCustomTrusted,
+		RiskLevel:  risk,
+		Command:    checkCmd,
+		CI:         true,
+		Writer:     io.Discard,
+	})
+	if got != ConfirmError {
+		t.Errorf("ConfirmAction(trusted medium check_cmd in CI) = %v, want ConfirmError", got)
 	}
 }
