@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"path"
+	"sync"
 
 	"github.com/JhnFrankz/upp/internal/adapters"
 	"github.com/JhnFrankz/upp/internal/security"
@@ -67,16 +68,22 @@ func (a *OpenCodeAdapter) Check(ctx context.Context) (adapters.UpdateInfo, error
 		return adapters.UpdateInfo{}, fmt.Errorf("%w: opencode is not installed", adapters.ErrNotInstalled)
 	}
 
-	current := commandOutput(ctx, "opencode", "--version")
-	current = extractVersion(current)
-
-	latest := current
-	updateAvailable := false
+	var current string
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		current = extractVersion(commandOutput(ctx, "opencode", "--version"))
+	}()
 
 	tag, err := opencodeLatestTagFn(ctx)
+	wg.Wait()
 	if err != nil {
 		return adapters.UpdateInfo{}, fmt.Errorf("opencode latest version check failed: %w", err)
 	}
+
+	latest := current
+	updateAvailable := false
 	if tag != "" {
 		if v := extractVersion(tag); v != "" {
 			latest = v

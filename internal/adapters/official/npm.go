@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/JhnFrankz/upp/internal/adapters"
 	"github.com/JhnFrankz/upp/internal/security"
@@ -23,10 +24,16 @@ func (a *NpmAdapter) Check(ctx context.Context) (adapters.UpdateInfo, error) {
 		return adapters.UpdateInfo{}, fmt.Errorf("%w: npm is not installed", adapters.ErrNotInstalled)
 	}
 
-	current := commandOutput(ctx, "npm", "--version")
-	if current == "" {
-		current = "unknown"
-	}
+	var current string
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		current = commandOutput(ctx, "npm", "--version")
+		if current == "" {
+			current = "unknown"
+		}
+	}()
 
 	// Check for npm updates. Run npm directly (no shell wrapper): the
 	// runCmdArgsFn seam bounds the check with CheckTimeout, which is
@@ -36,6 +43,7 @@ func (a *NpmAdapter) Check(ctx context.Context) (adapters.UpdateInfo, error) {
 	// with empty stdout is an operational failure (EACCES, unreachable
 	// registry), and any other non-zero exit is a structured failure.
 	stdout, err := commandOutputErr(ctx, "npm", "outdated", "-g", "--depth=0")
+	wg.Wait()
 	if err != nil {
 		if !isExitCode(err, 1) || strings.TrimSpace(stdout) == "" {
 			return adapters.UpdateInfo{}, err

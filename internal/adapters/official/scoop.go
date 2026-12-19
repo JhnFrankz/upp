@@ -141,9 +141,7 @@ func (a *ScoopAdapter) UpdatePackage(ctx context.Context, pkg string) (adapters.
 	}
 
 	before := "unknown"
-	if info, err := a.CheckPackage(ctx, pkg); err == nil && info.CurrentVersion != "" {
-		before = info.CurrentVersion
-	} else if v := a.installedVersion(ctx, pkg); v != "" {
+	if v := a.installedVersion(ctx, pkg); v != "" {
 		before = v
 	}
 

@@ -3,6 +3,7 @@ package official
 import (
 	"context"
 	"fmt"
+	"sync"
 
 	"github.com/JhnFrankz/upp/internal/adapters"
 	"github.com/JhnFrankz/upp/internal/security"
@@ -43,15 +44,23 @@ func (a *WingetAdapter) Check(ctx context.Context) (adapters.UpdateInfo, error) 
 	// scan `winget upgrade` (no args) for winget's own row to report a real
 	// self-update availability. The version extraction tolerates a leading v
 	// (e.g. "v1.8.2311") through isVersionLike/extractVersionFromString.
-	current := commandOutput(ctx, "winget", "--version")
-	current = extractVersionFromString(current)
-	if current == "" {
-		current = "unknown"
-	}
+	var current string
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		current = extractVersionFromString(commandOutput(ctx, "winget", "--version"))
+		if current == "" {
+			current = "unknown"
+		}
+	}()
+
+	out, outErr := wingetUpgradeOutput(ctx)
+	wg.Wait()
 
 	latest := current
 	found := false
-	if out, err := wingetUpgradeOutput(ctx); err == nil && out != "" {
+	if outErr == nil && out != "" {
 		if _, lat, ok := parseWingetUpgradeOutput(out); ok && lat != "" {
 			latest = lat
 			found = true
@@ -114,9 +123,7 @@ func (a *WingetAdapter) UpdatePackage(ctx context.Context, pkg string) (adapters
 	}
 
 	before := "unknown"
-	if info, err := a.CheckPackage(ctx, pkg); err == nil && info.CurrentVersion != "" {
-		before = info.CurrentVersion
-	} else if v := a.installedVersion(ctx, pkg); v != "" {
+	if v := a.installedVersion(ctx, pkg); v != "" {
 		before = v
 	}
 
