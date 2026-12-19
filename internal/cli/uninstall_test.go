@@ -124,7 +124,7 @@ func TestUninstall_ExecuteRemovesAll(t *testing.T) {
 }
 
 func TestUninstall_PartialFailureWithWarnings(t *testing.T) {
-	var buf bytes.Buffer
+	var buf, errBuf bytes.Buffer
 	gf := &GlobalFlags{}
 	flags := UninstallFlags{DryRun: false, Yes: true}
 
@@ -153,6 +153,7 @@ func TestUninstall_PartialFailureWithWarnings(t *testing.T) {
 		removeAll: func(path string) error {
 			return nil
 		},
+		errOut: &errBuf,
 	}
 
 	err := runUninstall(context.Background(), gf, flags, &buf, deps)
@@ -160,13 +161,13 @@ func TestUninstall_PartialFailureWithWarnings(t *testing.T) {
 		t.Fatalf("expected non-zero error on partial failure, got nil")
 	}
 
-	out := buf.String()
+	out := errBuf.String()
 	if !strings.Contains(out, "could not remove binary (/usr/local/bin/upp)") {
-		t.Errorf("expected warning about binary, got: %s", out)
+		t.Errorf("expected warning about binary on stderr, got: %s", out)
 	}
 	want := manualRemoveCommand(runtime.GOOS, uninstall.Target{Type: uninstall.TargetBinary, Path: "/usr/local/bin/upp"})
 	if !strings.Contains(out, "Run manual command: "+want) {
-		t.Errorf("expected manual remediation %q, got: %s", want, out)
+		t.Errorf("expected manual remediation %q on stderr, got: %s", want, out)
 	}
 	if runtime.GOOS != "windows" && strings.Contains(out, "rm -rf /usr/local/bin/upp") {
 		t.Errorf("a single binary must not be removed recursively, got: %s", out)

@@ -364,6 +364,7 @@ func TestUpdateSummary_DeniedDistinctFromSkipped(t *testing.T) {
 }
 
 func TestUpdateSummary_VerboseFailureDiagnostics(t *testing.T) {
+	// Stderr is emitted per tool in ToolLine; UpdateSummary must not duplicate it.
 	out := renderUpdateSummary(Summary{
 		Results: []ToolResult{
 			{Name: "brew", Status: StatusUpdated, Version: "4.1.0"},
@@ -376,8 +377,11 @@ func TestUpdateSummary_VerboseFailureDiagnostics(t *testing.T) {
 		},
 	}, false, false, false, true)
 
-	if !strings.Contains(out, "lock frontend held by another process") {
-		t.Errorf("expected verbose update summary to contain stderr, got:\n%s", out)
+	if strings.Contains(out, "lock frontend held by another process") {
+		t.Errorf("verbose update summary must not duplicate stderr already printed by ToolLine, got:\n%s", out)
+	}
+	if !strings.Contains(out, "Failed: npm") {
+		t.Errorf("expected failed tool name in summary, got:\n%s", out)
 	}
 }
 
@@ -393,16 +397,11 @@ func TestUpdateSummary_VerboseMultilineFailureDiagnostics(t *testing.T) {
 		},
 	}, false, false, false, true)
 
-	expectedLines := []string{
-		"error[E0432]: unresolved import",
-		"--> src/main.rs:1:5",
-		"use foo::bar;",
-		"^^^",
+	if strings.Contains(out, "error[E0432]: unresolved import") {
+		t.Errorf("verbose update summary must not duplicate multiline stderr, got:\n%s", out)
 	}
-	for _, expected := range expectedLines {
-		if !strings.Contains(out, expected) {
-			t.Errorf("expected verbose update summary to contain line %q, got:\n%s", expected, out)
-		}
+	if !strings.Contains(out, "Failed: cargo") {
+		t.Errorf("expected failed tool name in summary, got:\n%s", out)
 	}
 }
 
@@ -457,11 +456,12 @@ func TestUpdateSummary_ColorOutput(t *testing.T) {
 		"\033[31m1 failed\033[0m",
 		"\033[32mUpdated:\033[0m brew",
 		"\033[31mFailed:\033[0m npm",
-		"\033[2m│\033[0m \033[2mline1\033[0m",
-		"\033[2m│\033[0m \033[2mline2\033[0m",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("expected colored summary to contain %q, got:\n%q", want, out)
 		}
+	}
+	if strings.Contains(out, "line1") || strings.Contains(out, "line2") {
+		t.Errorf("colored summary must not duplicate stderr lines, got:\n%q", out)
 	}
 }

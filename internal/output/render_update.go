@@ -353,15 +353,7 @@ func (r *Renderer) detailSummary(sb *strings.Builder, summary Summary, idx *summ
 	r.writeIndexSection(sb, summary.Results, idx.skipped, "Skipped:", "")
 	r.writeIndexSection(sb, summary.Results, idx.deselected, "Deselected:", "")
 	r.writeIndexSection(sb, summary.Results, idx.denied, "Denied:", "")
-	if r.writeIndexSection(sb, summary.Results, idx.failed, "Failed:", "31") {
-		if r.verbose && !r.quiet {
-			for _, i := range idx.failed {
-				if summary.Results[i].Stderr != "" {
-					r.writeIndentedStderr(sb, summary.Results[i].Stderr)
-				}
-			}
-		}
-	}
+	r.writeIndexSection(sb, summary.Results, idx.failed, "Failed:", "31")
 }
 
 // UpdateCancelled prints the fixed message when the user cancels an

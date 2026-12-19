@@ -98,9 +98,6 @@ func (s *UpdateSession) RunSequential(filteredAdapters []adapters.Adapter) error
 
 			// Dry run: show the planned action only, never execute it.
 			if s.UpdateFlags.DryRun {
-				if !s.GlobalFlags.Quiet && updateTotal > 1 {
-					s.Renderer.Progress("Updating", updateIndex, updateTotal, info.Name)
-				}
 				if oc.UpdateAvailable {
 					if oc.CurrentVersion != "" && oc.LatestVersion != "" {
 						if oc.CurrentVersion == oc.LatestVersion {
