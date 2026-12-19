@@ -325,29 +325,19 @@ var (
 	goLinuxOwnerMu       sync.RWMutex
 	cachedGoToolInfo     adapters.ToolInfo
 	cachedGoToolInfoOK   bool
+	cachedGoToolInfoOS   string
 	cachedGoToolInfoPath string
 )
 
 func (a *GoAdapter) Info() adapters.ToolInfo {
-	switch runtimeGOOSFn() {
-	case "darwin":
-		if !lookPath("brew") {
-			return goInfoUnmanaged
-		}
-		return goInfo
-	case "windows":
-		if !lookPath("winget") {
-			return goInfoUnmanaged
-		}
-		return goInfo
-	case "linux":
-	default:
+	goos := runtimeGOOSFn()
+	if goos != "linux" && goos != "darwin" && goos != "windows" {
 		return goInfo
 	}
 	pathEnv := os.Getenv("PATH")
 
 	goLinuxOwnerMu.RLock()
-	if cachedGoToolInfoOK && cachedGoToolInfoPath == pathEnv {
+	if cachedGoToolInfoOK && cachedGoToolInfoOS == goos && cachedGoToolInfoPath == pathEnv {
 		info := cachedGoToolInfo
 		goLinuxOwnerMu.RUnlock()
 		return info
@@ -356,7 +346,29 @@ func (a *GoAdapter) Info() adapters.ToolInfo {
 
 	goLinuxOwnerMu.Lock()
 	defer goLinuxOwnerMu.Unlock()
-	if cachedGoToolInfoOK && cachedGoToolInfoPath == pathEnv {
+	if cachedGoToolInfoOK && cachedGoToolInfoOS == goos && cachedGoToolInfoPath == pathEnv {
+		return cachedGoToolInfo
+	}
+	switch goos {
+	case "darwin":
+		if !lookPath("brew") {
+			cachedGoToolInfo = goInfoUnmanaged
+		} else {
+			cachedGoToolInfo = goInfo
+		}
+		cachedGoToolInfoOS = goos
+		cachedGoToolInfoPath = pathEnv
+		cachedGoToolInfoOK = true
+		return cachedGoToolInfo
+	case "windows":
+		if !lookPath("winget") {
+			cachedGoToolInfo = goInfoUnmanaged
+		} else {
+			cachedGoToolInfo = goInfo
+		}
+		cachedGoToolInfoOS = goos
+		cachedGoToolInfoPath = pathEnv
+		cachedGoToolInfoOK = true
 		return cachedGoToolInfo
 	}
 	binPath := goBinaryPathFn()
@@ -392,6 +404,7 @@ func (a *GoAdapter) Info() adapters.ToolInfo {
 	} else {
 		cachedGoToolInfo = goInfoUnmanaged
 	}
+	cachedGoToolInfoOS = goos
 	cachedGoToolInfoPath = pathEnv
 	cachedGoToolInfoOK = true
 	return cachedGoToolInfo

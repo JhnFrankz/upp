@@ -36,6 +36,14 @@ type brewOutdatedV2 struct {
 // fail-closed helper convention — the caller distinguishes that from a real
 // subprocess failure via commandOutputErr.
 func parseBrewOutdatedJSON(out string) (current, latest string, found bool) {
+	return parseBrewOutdatedPackageJSON(out, "")
+}
+
+// parseBrewOutdatedPackageJSON parses `brew outdated --json` output (v1 array
+// or v2 object containing formulae and casks) and returns the entry matching
+// pkg (exact name or tap-qualified suffix "/<pkg>"). If pkg is empty, the first
+// entry is returned.
+func parseBrewOutdatedPackageJSON(out, pkg string) (current, latest string, found bool) {
 	trimmed := strings.TrimSpace(out)
 	if trimmed == "[]" || trimmed == "" {
 		return "", "", false
@@ -44,11 +52,9 @@ func parseBrewOutdatedJSON(out string) (current, latest string, found bool) {
 	if err := json.Unmarshal([]byte(trimmed), &entries); err != nil {
 		var v2 brewOutdatedV2
 		if errV2 := json.Unmarshal([]byte(trimmed), &v2); errV2 == nil {
-			if len(v2.Formulae) > 0 {
-				entries = v2.Formulae
-			} else if len(v2.Casks) > 0 {
-				entries = v2.Casks
-			}
+			entries = make([]brewOutdatedEntry, 0, len(v2.Formulae)+len(v2.Casks))
+			entries = append(entries, v2.Formulae...)
+			entries = append(entries, v2.Casks...)
 		}
 		if len(entries) == 0 {
 			return "", "", false
@@ -57,13 +63,27 @@ func parseBrewOutdatedJSON(out string) (current, latest string, found bool) {
 	if len(entries) == 0 {
 		return "", "", false
 	}
-	e := entries[0]
-	current = ""
-	if len(e.InstalledVersions) > 0 {
-		current = e.InstalledVersions[0]
+	var matched *brewOutdatedEntry
+	if pkg == "" {
+		matched = &entries[0]
+	} else {
+		suffix := "/" + pkg
+		for i := range entries {
+			if entries[i].Name == pkg || strings.HasSuffix(entries[i].Name, suffix) {
+				matched = &entries[i]
+				break
+			}
+		}
 	}
-	found = current != e.CurrentVersion && e.CurrentVersion != ""
-	return current, e.CurrentVersion, found
+	if matched == nil {
+		return "", "", false
+	}
+	current = ""
+	if len(matched.InstalledVersions) > 0 {
+		current = matched.InstalledVersions[0]
+	}
+	found = current != matched.CurrentVersion && matched.CurrentVersion != ""
+	return current, matched.CurrentVersion, found
 }
 
 // nextField extracts the next whitespace-delimited token and returns the token and remaining string.

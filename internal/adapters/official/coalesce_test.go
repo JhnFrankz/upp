@@ -376,8 +376,8 @@ func TestDelegatedCheck_PreservesCurrentVersionWhenUpToDate(t *testing.T) {
 		goos:     "darwin",
 		lookPath: map[string]bool{"gh": true, "brew": true},
 		cmdArgs: map[string]fakeResult{
-			"gh --version":            {stdout: "gh version 2.45.0 (2024-01-01)"},
-			"brew outdated --json gh": {stdout: "[]"},
+			"gh --version":         {stdout: "gh version 2.45.0 (2024-01-01)"},
+			"brew outdated --json": {stdout: "[]"},
 		},
 	})
 	info, err := (&GhAdapter{}).Check(context.Background())
@@ -398,26 +398,38 @@ func TestBrewCoalesceAndScoopErrorsAndWingetLtVersion(t *testing.T) {
 		})
 		orig := runCmdArgsFn
 		runCmdArgsFn = func(ctx context.Context, name string, args ...string) (string, string, error) {
-			if name == "brew" && len(args) == 3 && args[0] == "outdated" && args[1] == "--json" && args[2] == "gh" {
+			if name == "brew" && len(args) == 2 && args[0] == "outdated" && args[1] == "--json" {
 				calls.Add(1)
 				time.Sleep(15 * time.Millisecond)
-				return `[{"name":"gh","installed_versions":["2.45.0"],"current_version":"2.46.0"}]`, "", nil
+				return `{"formulae":[{"name":"gh","installed_versions":["2.45.0"],"current_version":"2.46.0"},{"name":"homebrew/core/golang","installed_versions":["1.22.0"],"current_version":"1.23.0"}],"casks":[{"name":"docker","installed_versions":["26.1.4"],"current_version":"26.2.0"}]}`, "", nil
 			}
 			return orig(ctx, name, args...)
 		}
 
 		b := &BrewAdapter{}
+		pkgs := []string{"gh", "golang", "docker"}
+		results := make([]adapters.UpdateInfo, len(pkgs))
+		errs := make([]error, len(pkgs))
 		var wg sync.WaitGroup
-		wg.Add(3)
-		for i := 0; i < 3; i++ {
-			go func() {
+		wg.Add(len(pkgs))
+		for i, pkg := range pkgs {
+			go func(idx int, p string) {
 				defer wg.Done()
-				_, _ = b.CheckPackage(context.Background(), "gh")
-			}()
+				results[idx], errs[idx] = b.CheckPackage(context.Background(), p)
+			}(i, pkg)
 		}
 		wg.Wait()
 		if got := calls.Load(); got != 1 {
 			t.Errorf("brew outdated invoked %d times, want 1", got)
+		}
+		if errs[0] != nil || !results[0].UpdateAvailable || results[0].LatestVersion != "2.46.0" {
+			t.Errorf("gh = (%+v, %v), want 2.46.0 available", results[0], errs[0])
+		}
+		if errs[1] != nil || !results[1].UpdateAvailable || results[1].LatestVersion != "1.23.0" {
+			t.Errorf("golang = (%+v, %v), want 1.23.0 available", results[1], errs[1])
+		}
+		if errs[2] != nil || !results[2].UpdateAvailable || results[2].LatestVersion != "26.2.0" {
+			t.Errorf("docker cask = (%+v, %v), want 26.2.0 available", results[2], errs[2])
 		}
 	})
 
@@ -445,4 +457,59 @@ func TestBrewCoalesceAndScoopErrorsAndWingetLtVersion(t *testing.T) {
 			t.Errorf("got (%q, %q, %v), want (2.40.0, 2.45.0, true)", cur, lat, found)
 		}
 	})
+}
+
+func TestGoAdapterInfo_CachesLookPathOnDarwinAndWindows(t *testing.T) {
+	tests := []struct {
+		name      string
+		goos      string
+		lookBin   string
+		wantOwner string
+	}{
+		{name: "darwin caches brew lookup", goos: "darwin", lookBin: "brew", wantOwner: "brew"},
+		{name: "windows caches winget lookup", goos: "windows", lookBin: "winget", wantOwner: "winget"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var lookCalls atomic.Int32
+			t.Setenv("PATH", "/test/path/1")
+			setExecFakes(t, execFakes{
+				goos:     tt.goos,
+				lookPath: map[string]bool{tt.lookBin: true},
+			})
+			resetGoOwnerCache()
+			origLookPath := lookPathFn
+			lookPathFn = func(name string) bool {
+				if name == tt.lookBin {
+					lookCalls.Add(1)
+				}
+				return origLookPath(name)
+			}
+
+			adpt := &GoAdapter{}
+			info1 := adpt.Info()
+			info2 := adpt.Info()
+			info3 := adpt.Info()
+			if got := lookCalls.Load(); got != 1 {
+				t.Errorf("lookPath(%q) called %d times for same PATH, want 1", tt.lookBin, got)
+			}
+			for _, info := range []adapters.ToolInfo{info1, info2, info3} {
+				ownerKey := tt.goos
+				if ownerKey == "darwin" {
+					ownerKey = "macos"
+				}
+				if info.Manager[ownerKey] != tt.wantOwner {
+					t.Errorf("Manager[%q] = %q, want %q", ownerKey, info.Manager[ownerKey], tt.wantOwner)
+				}
+			}
+
+			// Changing PATH invalidates the cache.
+			t.Setenv("PATH", "/test/path/2")
+			_ = adpt.Info()
+			if got := lookCalls.Load(); got != 2 {
+				t.Errorf("lookPath(%q) after PATH change called %d times, want 2", tt.lookBin, got)
+			}
+		})
+	}
 }

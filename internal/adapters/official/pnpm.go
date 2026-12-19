@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/JhnFrankz/upp/internal/adapters"
 	"github.com/JhnFrankz/upp/internal/security"
@@ -25,11 +26,16 @@ func (a *PnpmAdapter) Check(ctx context.Context) (adapters.UpdateInfo, error) {
 		return adapters.UpdateInfo{}, fmt.Errorf("%w: pnpm is not installed", adapters.ErrNotInstalled)
 	}
 
-	current := commandOutput(ctx, "pnpm", "--version")
-	current = strings.TrimSpace(current)
-	if current == "" {
-		current = "unknown"
-	}
+	var current string
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		current = strings.TrimSpace(commandOutput(ctx, "pnpm", "--version"))
+		if current == "" {
+			current = "unknown"
+		}
+	}()
 
 	// Check for outdated packages. Run pnpm directly (no shell wrapper):
 	// the runCmdArgsFn seam bounds the check with CheckTimeout, portable
@@ -39,6 +45,7 @@ func (a *PnpmAdapter) Check(ctx context.Context) (adapters.UpdateInfo, error) {
 	// empty stdout is an operational failure, and any other non-zero exit
 	// is a structured failure.
 	stdout, err := commandOutputErr(ctx, "pnpm", "outdated", "-g")
+	wg.Wait()
 	if err != nil {
 		if !isExitCode(err, 1) || (!strings.Contains(stdout, "│") && !strings.Contains(stdout, "|")) {
 			return adapters.UpdateInfo{}, err

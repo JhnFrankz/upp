@@ -590,7 +590,7 @@ func TestCheck(t *testing.T) {
 			fakes: execFakes{
 				lookPath: map[string]bool{"gh": true, "brew": true},
 				cmdArgs: map[string]fakeResult{
-					"brew outdated --json gh": {stdout: `[{"name":"gh","installed_versions":["2.45.0"],"current_version":"2.46.0"}]`},
+					"brew outdated --json": {stdout: `[{"name":"gh","installed_versions":["2.45.0"],"current_version":"2.46.0"}]`},
 				},
 			},
 			want: adapters.UpdateInfo{CurrentVersion: "2.45.0", LatestVersion: "2.46.0", UpdateAvailable: true},
@@ -602,7 +602,7 @@ func TestCheck(t *testing.T) {
 			fakes: execFakes{
 				lookPath: map[string]bool{"gh": true, "brew": true},
 				cmdArgs: map[string]fakeResult{
-					"brew outdated --json gh": {stdout: `[{"name":"gh","installed_versions":["2.45.0"],"current_version":"2.45.0"}]`},
+					"brew outdated --json": {stdout: `[{"name":"gh","installed_versions":["2.45.0"],"current_version":"2.45.0"}]`},
 				},
 			},
 			want: adapters.UpdateInfo{CurrentVersion: "2.45.0", LatestVersion: "2.45.0", UpdateAvailable: false},
@@ -674,7 +674,7 @@ func TestCheck(t *testing.T) {
 			fakes: execFakes{
 				lookPath: map[string]bool{"docker": true, "brew": true},
 				cmdArgs: map[string]fakeResult{
-					"brew outdated --json docker": {stdout: `[{"name":"docker","installed_versions":["26.1.4"],"current_version":"26.2.0"}]`},
+					"brew outdated --json": {stdout: `[{"name":"docker","installed_versions":["26.1.4"],"current_version":"26.2.0"}]`},
 				},
 			},
 			want: adapters.UpdateInfo{CurrentVersion: "26.1.4", LatestVersion: "26.2.0", UpdateAvailable: true},
@@ -781,7 +781,7 @@ func TestCheck(t *testing.T) {
 			fakes: execFakes{
 				lookPath: map[string]bool{"go": true, "brew": true},
 				cmdArgs: map[string]fakeResult{
-					"brew outdated --json golang": {stdout: `[{"name":"golang","installed_versions":["1.21.0"],"current_version":"1.22.0"}]`},
+					"brew outdated --json": {stdout: `[{"name":"golang","installed_versions":["1.21.0"],"current_version":"1.22.0"}]`},
 				},
 			},
 			want: adapters.UpdateInfo{CurrentVersion: "1.21.0", LatestVersion: "1.22.0", UpdateAvailable: true},
@@ -1441,7 +1441,7 @@ func TestCheckPackage(t *testing.T) {
 			fakes: execFakes{
 				lookPath: map[string]bool{"brew": true},
 				cmdArgs: map[string]fakeResult{
-					"brew outdated --json gh": {stdout: `[{"name":"gh","installed_versions":["2.45.0"],"current_version":"2.46.0"}]`},
+					"brew outdated --json": {stdout: `[{"name":"gh","installed_versions":["2.45.0"],"current_version":"2.46.0"}]`},
 				},
 			},
 			want: adapters.UpdateInfo{CurrentVersion: "2.45.0", LatestVersion: "2.46.0", UpdateAvailable: true},
@@ -1453,7 +1453,7 @@ func TestCheckPackage(t *testing.T) {
 			fakes: execFakes{
 				lookPath: map[string]bool{"brew": true},
 				cmdArgs: map[string]fakeResult{
-					"brew outdated --json gh": {stdout: `[]`},
+					"brew outdated --json": {stdout: `[]`},
 				},
 			},
 			want: adapters.UpdateInfo{CurrentVersion: "", LatestVersion: "", UpdateAvailable: false},
@@ -1465,7 +1465,7 @@ func TestCheckPackage(t *testing.T) {
 			fakes: execFakes{
 				lookPath: map[string]bool{"brew": true},
 				cmdArgs: map[string]fakeResult{
-					"brew outdated --json gh": {err: errors.New("brew: network error")},
+					"brew outdated --json": {err: errors.New("brew: network error")},
 				},
 			},
 			wantErr:         true,

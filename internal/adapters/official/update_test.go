@@ -495,7 +495,7 @@ func TestUpdate(t *testing.T) {
 				lookPath: map[string]bool{"gh": true, "brew": true},
 				cmdArgs: map[string]fakeResult{
 					"gh":                      {stdout: "gh version 2.45.0 (2024-05-30)"},
-					"brew outdated --json gh": {stdout: `[{"name":"gh","installed_versions":["2.45.0"],"current_version":"2.46.0"}]`},
+					"brew list --versions gh": {stdout: "gh 2.45.0\n"},
 				},
 				shell: map[string]fakeResult{"brew upgrade gh": {}},
 			},
@@ -508,8 +508,8 @@ func TestUpdate(t *testing.T) {
 			fakes: execFakes{
 				lookPath: map[string]bool{"gh": true, "winget": true},
 				cmdArgs: map[string]fakeResult{
-					"gh":             {stdout: "gh version 2.45.0 (2024-05-30)"},
-					"winget upgrade": {stdout: "Name  Id  Version  Available  Source\n------\ngithub-cli  GitHub.cli  2.45.0  2.46.0  winget\n"},
+					"gh":                     {stdout: "gh version 2.45.0 (2024-05-30)"},
+					"winget list GitHub.cli": {stdout: "Name  Id  Version  Source\n------\nGitHub CLI  GitHub.cli  2.45.0  winget\n"},
 				},
 				shell: map[string]fakeResult{"winget upgrade GitHub.cli": {}},
 			},
@@ -612,7 +612,7 @@ func TestUpdate(t *testing.T) {
 				lookPath: map[string]bool{"docker": true, "brew": true},
 				cmdArgs: map[string]fakeResult{
 					"docker":                      {stdout: "Docker version 26.1.4, build 5650f9b"},
-					"brew outdated --json docker": {stdout: `[{"name":"docker","installed_versions":["26.1.4"],"current_version":"26.1.5"}]`},
+					"brew list --versions docker": {stdout: "docker 26.1.4\n"},
 				},
 				shell: map[string]fakeResult{"brew upgrade docker": {}},
 			},
@@ -625,8 +625,8 @@ func TestUpdate(t *testing.T) {
 			fakes: execFakes{
 				lookPath: map[string]bool{"docker": true, "winget": true},
 				cmdArgs: map[string]fakeResult{
-					"docker":         {stdout: "Docker version 26.1.4, build 5650f9b"},
-					"winget upgrade": {stdout: "Name  Id  Version  Available  Source\n------\nDocker  Docker.Docker  26.1.4  26.1.5  winget\n"},
+					"docker":                    {stdout: "Docker version 26.1.4, build 5650f9b"},
+					"winget list Docker.Docker": {stdout: "Name  Id  Version  Source\n------\nDocker  Docker.Docker  26.1.4  winget\n"},
 				},
 				shell: map[string]fakeResult{"winget upgrade Docker.Docker": {}},
 			},
@@ -760,7 +760,7 @@ func TestUpdate(t *testing.T) {
 				lookPath: map[string]bool{"go": true, "brew": true},
 				cmdArgs: map[string]fakeResult{
 					"go":                          {stdout: "go version go1.22.0 linux/amd64"},
-					"brew outdated --json golang": {stdout: `[{"name":"golang","installed_versions":["1.22.0"],"current_version":"1.22.1"}]`},
+					"brew list --versions golang": {stdout: "golang 1.22.0\n"},
 				},
 				shell: map[string]fakeResult{"brew upgrade golang": {}},
 			},
@@ -773,8 +773,8 @@ func TestUpdate(t *testing.T) {
 			fakes: execFakes{
 				lookPath: map[string]bool{"go": true, "winget": true},
 				cmdArgs: map[string]fakeResult{
-					"go":             {stdout: "go version go1.22.0 linux/amd64"},
-					"winget upgrade": {stdout: "Name  Id  Version  Available  Source\n------\nGo  GoLang.Go  1.22.0  1.22.1  winget\n"},
+					"go":                    {stdout: "go version go1.22.0 linux/amd64"},
+					"winget list GoLang.Go": {stdout: "Name  Id  Version  Source\n------\nGo  GoLang.Go  1.22.0  winget\n"},
 				},
 				shell: map[string]fakeResult{"winget upgrade GoLang.Go": {}},
 			},
@@ -1221,7 +1221,7 @@ func TestUpdateDelegation(t *testing.T) {
 				lookPath: map[string]bool{"gh": true, "brew": true},
 				cmdArgs: map[string]fakeResult{
 					"gh":                      {stdout: "gh version 2.45.0 (2024-05-30)"},
-					"brew outdated --json gh": {stdout: `[{"name":"gh","installed_versions":["2.45.0"],"current_version":"2.46.0"}]`},
+					"brew list --versions gh": {stdout: "gh 2.45.0\n"},
 				},
 				shell: map[string]fakeResult{"brew upgrade gh": {}},
 			},
@@ -1255,7 +1255,7 @@ func TestUpdateDelegation(t *testing.T) {
 				lookPath: map[string]bool{"go": true, "brew": true},
 				cmdArgs: map[string]fakeResult{
 					"go":                          {stdout: "go version go1.22.0 linux/amd64"},
-					"brew outdated --json golang": {stdout: `[{"name":"golang","installed_versions":["1.22.0"],"current_version":"1.22.1"}]`},
+					"brew list --versions golang": {stdout: "golang 1.22.0\n"},
 				},
 				shell: map[string]fakeResult{"brew upgrade golang": {}},
 			},
@@ -1384,7 +1384,7 @@ func TestUpdatePackage(t *testing.T) {
 			fakes: execFakes{
 				lookPath: map[string]bool{"brew": true},
 				cmdArgs: map[string]fakeResult{
-					"brew outdated --json gh": {stdout: `[{"name":"gh","installed_versions":["2.45.0"],"current_version":"2.46.0"}]`},
+					"brew list --versions gh": {stdout: "gh 2.45.0\n"},
 				},
 				shell: map[string]fakeResult{"brew upgrade gh": {}},
 			},
@@ -1396,7 +1396,7 @@ func TestUpdatePackage(t *testing.T) {
 			fakes: execFakes{
 				lookPath: map[string]bool{"brew": true},
 				cmdArgs: map[string]fakeResult{
-					"brew outdated --json gh": {stdout: `[{"name":"gh","installed_versions":["2.45.0"],"current_version":"2.46.0"}]`},
+					"brew list --versions gh": {stdout: "gh 2.45.0\n"},
 				},
 				shell: map[string]fakeResult{"brew upgrade gh": {err: errors.New("brew: network error")}},
 			},
@@ -1408,7 +1408,7 @@ func TestUpdatePackage(t *testing.T) {
 			fakes: execFakes{
 				lookPath: map[string]bool{"winget": true},
 				cmdArgs: map[string]fakeResult{
-					"winget upgrade": {stdout: "Name  Id  Version  Available  Source\n------\ngithub-cli  gh  2.45.0  2.46.0  winget\n"},
+					"winget list gh": {stdout: "Name  Id  Version  Source\n------\ngithub-cli  gh  2.45.0  winget\n"},
 				},
 				shell: map[string]fakeResult{"winget upgrade gh": {}},
 			},
@@ -1420,7 +1420,7 @@ func TestUpdatePackage(t *testing.T) {
 			fakes: execFakes{
 				lookPath: map[string]bool{"winget": true},
 				cmdArgs: map[string]fakeResult{
-					"winget upgrade": {stdout: "Name  Id  Version  Available  Source\n------\ngithub-cli  gh  2.45.0  2.46.0  winget\n"},
+					"winget list gh": {stdout: "Name  Id  Version  Source\n------\ngithub-cli  gh  2.45.0  winget\n"},
 				},
 				shell: map[string]fakeResult{"winget upgrade gh": {err: errors.New("winget: package not found")}},
 			},
@@ -1617,6 +1617,7 @@ func TestUpdatePackage_AuthenticVersionProgression(t *testing.T) {
 
 	t.Run("brew/version-advances", func(t *testing.T) {
 		resetBrewOutdatedCache()
+		listCalls := 0
 		outdatedCalls := 0
 		setExecFakes(t, execFakes{
 			lookPath: map[string]bool{"brew": true},
@@ -1626,14 +1627,15 @@ func TestUpdatePackage_AuthenticVersionProgression(t *testing.T) {
 		})
 		origRunCmdArgs := runCmdArgsFn
 		runCmdArgsFn = func(ctx context.Context, name string, args ...string) (string, string, error) {
-			if name == "brew" && len(args) == 3 && args[0] == "outdated" && args[1] == "--json" && args[2] == "gh" {
+			if name == "brew" && len(args) >= 1 && args[0] == "outdated" {
 				outdatedCalls++
-				if outdatedCalls == 1 {
-					return `[{"name":"gh","installed_versions":["2.45.0"],"current_version":"2.46.0"}]`, "", nil
-				}
-				return `[]`, "", nil
+				return "", "", errors.New("UpdatePackage must not run brew outdated")
 			}
 			if name == "brew" && len(args) == 3 && args[0] == "list" && args[1] == "--versions" && args[2] == "gh" {
+				listCalls++
+				if listCalls == 1 {
+					return "gh 2.45.0\n", "", nil
+				}
 				return "gh 2.46.0\n", "", nil
 			}
 			return origRunCmdArgs(ctx, name, args...)
@@ -1642,6 +1644,9 @@ func TestUpdatePackage_AuthenticVersionProgression(t *testing.T) {
 		res, err := (&BrewAdapter{}).UpdatePackage(context.Background(), "gh")
 		if err != nil {
 			t.Fatalf("UpdatePackage unexpected error: %v", err)
+		}
+		if outdatedCalls != 0 {
+			t.Errorf("brew outdated called %d times during UpdatePackage, want 0", outdatedCalls)
 		}
 		if !res.Success {
 			t.Errorf("res.Success = false, want true")
@@ -1655,7 +1660,8 @@ func TestUpdatePackage_AuthenticVersionProgression(t *testing.T) {
 	})
 
 	t.Run("winget/version-advances", func(t *testing.T) {
-		callCount := 0
+		listCalls := 0
+		upgradeScanCalls := 0
 		setExecFakes(t, execFakes{
 			lookPath: map[string]bool{"winget": true},
 			shell: map[string]fakeResult{
@@ -1665,14 +1671,14 @@ func TestUpdatePackage_AuthenticVersionProgression(t *testing.T) {
 		origRunCmdArgs := runCmdArgsFn
 		runCmdArgsFn = func(ctx context.Context, name string, args ...string) (string, string, error) {
 			if name == "winget" && len(args) == 1 && args[0] == "upgrade" {
-				callCount++
-				if callCount == 1 {
-					return "Name  Id  Version  Available  Source\n------\ngithub-cli  gh  2.45.0  2.46.0  winget\n", "", nil
-				}
-				// Real winget upgrade omits the package once it is no longer outdated.
-				return "Name  Id  Version  Available  Source\n------\n", "", nil
+				upgradeScanCalls++
+				return "", "", errors.New("UpdatePackage must not run winget upgrade scan")
 			}
 			if name == "winget" && len(args) == 2 && args[0] == "list" && args[1] == "gh" {
+				listCalls++
+				if listCalls == 1 {
+					return "Name  Id  Version  Source\n------\nGitHub CLI  GitHub.cli  2.45.0  winget\n", "", nil
+				}
 				return "Name  Id  Version  Source\n------\nGitHub CLI  GitHub.cli  2.46.0  winget\n", "", nil
 			}
 			return origRunCmdArgs(ctx, name, args...)
@@ -1681,6 +1687,9 @@ func TestUpdatePackage_AuthenticVersionProgression(t *testing.T) {
 		res, err := (&WingetAdapter{}).UpdatePackage(context.Background(), "gh")
 		if err != nil {
 			t.Fatalf("UpdatePackage unexpected error: %v", err)
+		}
+		if upgradeScanCalls != 0 {
+			t.Errorf("winget upgrade scan called %d times during UpdatePackage, want 0", upgradeScanCalls)
 		}
 		if !res.Success {
 			t.Errorf("res.Success = false, want true")
@@ -1695,6 +1704,7 @@ func TestUpdatePackage_AuthenticVersionProgression(t *testing.T) {
 
 	t.Run("scoop/version-advances", func(t *testing.T) {
 		scoopStatusQuery.invalidate()
+		listCalls := 0
 		statusCalls := 0
 		setExecFakes(t, execFakes{
 			lookPath: map[string]bool{"scoop": true},
@@ -1706,13 +1716,13 @@ func TestUpdatePackage_AuthenticVersionProgression(t *testing.T) {
 		runCmdArgsFn = func(ctx context.Context, name string, args ...string) (string, string, error) {
 			if name == "scoop" && len(args) == 1 && args[0] == "status" {
 				statusCalls++
-				if statusCalls == 1 {
-					return "Name  Installed Version  Latest Version  Missing Dependencies  Info\n----  -----------------  --------------  --------------------  ----\ngh    2.45.0             2.46.0\n", "", nil
-				}
-				// Real scoop status omits the package once upgraded.
-				return "Scoop is up to date.\nEverything is ok!\n", "", nil
+				return "", "", errors.New("UpdatePackage must not run scoop status")
 			}
 			if name == "scoop" && len(args) == 2 && args[0] == "list" && args[1] == "gh" {
+				listCalls++
+				if listCalls == 1 {
+					return "Installed apps:\n\nName  Version  Source  Updated\n----  -------  ------  -------\ngh    2.45.0   main    2024-05-01\n", "", nil
+				}
 				return "Installed apps:\n\nName  Version  Source  Updated\n----  -------  ------  -------\ngh    2.46.0   main    2024-05-01\n", "", nil
 			}
 			return origRunCmdArgs(ctx, name, args...)
@@ -1721,6 +1731,9 @@ func TestUpdatePackage_AuthenticVersionProgression(t *testing.T) {
 		res, err := (&ScoopAdapter{}).UpdatePackage(context.Background(), "gh")
 		if err != nil {
 			t.Fatalf("UpdatePackage unexpected error: %v", err)
+		}
+		if statusCalls != 0 {
+			t.Errorf("scoop status called %d times during UpdatePackage, want 0", statusCalls)
 		}
 		if !res.Success {
 			t.Errorf("res.Success = false, want true")

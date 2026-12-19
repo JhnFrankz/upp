@@ -3,7 +3,6 @@ package official
 import (
 	"context"
 	"fmt"
-	"sync"
 
 	"github.com/JhnFrankz/upp/internal/adapters"
 	"github.com/JhnFrankz/upp/internal/security"
@@ -12,38 +11,16 @@ import (
 // BrewAdapter manages Homebrew packages on Linux and macOS.
 type BrewAdapter struct{}
 
-var (
-	brewOutdatedMu      sync.Mutex
-	brewOutdatedQueries = map[string]*coalescedQuery{}
-)
+var brewOutdatedQuery coalescedQuery
 
-func brewOutdatedQueryFor(pkg string) *coalescedQuery {
-	brewOutdatedMu.Lock()
-	defer brewOutdatedMu.Unlock()
-	q, ok := brewOutdatedQueries[pkg]
-	if !ok {
-		q = &coalescedQuery{}
-		brewOutdatedQueries[pkg] = q
-	}
-	return q
-}
-
-func invalidateBrewOutdated(pkg string) {
-	brewOutdatedMu.Lock()
-	q := brewOutdatedQueries[pkg]
-	brewOutdatedMu.Unlock()
-	if q != nil {
-		q.invalidate()
-	}
+func brewOutdatedOutput(ctx context.Context) (string, error) {
+	return brewOutdatedQuery.run(ctx, func(c context.Context) (string, error) {
+		return commandOutputErr(c, "brew", "outdated", "--json")
+	})
 }
 
 func resetBrewOutdatedCache() {
-	brewOutdatedMu.Lock()
-	for _, q := range brewOutdatedQueries {
-		q.invalidate()
-	}
-	brewOutdatedQueries = map[string]*coalescedQuery{}
-	brewOutdatedMu.Unlock()
+	brewOutdatedQuery.invalidate()
 }
 
 // brewSelfUpdateCmd is brew's real self-update command — declared by Info()
@@ -82,9 +59,10 @@ func (a *BrewAdapter) Check(ctx context.Context) (adapters.UpdateInfo, error) {
 // CheckPackage reports the installed vs latest version of an owned package
 // (e.g. `gh`, `docker`, `golang`) under brew, so an owned tool's delegated
 // Check() and the manager-group bulk path know a real update exists (design
-// D2). It runs `brew outdated --json <pkg>` and parses the JSON array. brew
-// is an AlwaysUpdate manager, so this is still the real availability signal:
-// a brew formula present in the outdated JSON array has a newer version.
+// D2). It coalesces concurrent callers onto a single `brew outdated --json`
+// call and matches the requested package in the JSON output. brew is an
+// AlwaysUpdate manager, so this is still the real availability signal: a brew
+// formula or cask present in the outdated JSON output has a newer version.
 func (a *BrewAdapter) CheckPackage(ctx context.Context, pkg string) (adapters.UpdateInfo, error) {
 	if !a.Detect() {
 		return adapters.UpdateInfo{}, fmt.Errorf("%w: brew is not installed", adapters.ErrNotInstalled)
@@ -92,13 +70,11 @@ func (a *BrewAdapter) CheckPackage(ctx context.Context, pkg string) (adapters.Up
 	if err := validatePackageName(pkg); err != nil {
 		return adapters.UpdateInfo{}, err
 	}
-	stdout, err := brewOutdatedQueryFor(pkg).run(ctx, func(c context.Context) (string, error) {
-		return commandOutputErr(c, "brew", "outdated", "--json", pkg)
-	})
+	stdout, err := brewOutdatedOutput(ctx)
 	if err != nil {
 		return adapters.UpdateInfo{}, err
 	}
-	current, latest, found := parseBrewOutdatedJSON(stdout)
+	current, latest, found := parseBrewOutdatedPackageJSON(stdout, pkg)
 	return adapters.UpdateInfo{
 		CurrentVersion:  current,
 		LatestVersion:   latest,
@@ -124,9 +100,7 @@ func (a *BrewAdapter) UpdatePackage(ctx context.Context, pkg string) (adapters.R
 	}
 
 	before := "unknown"
-	if info, err := a.CheckPackage(ctx, pkg); err == nil && info.CurrentVersion != "" {
-		before = info.CurrentVersion
-	} else if v := a.installedVersion(ctx, pkg); v != "" {
+	if v := a.installedVersion(ctx, pkg); v != "" {
 		before = v
 	}
 
@@ -135,7 +109,7 @@ func (a *BrewAdapter) UpdatePackage(ctx context.Context, pkg string) (adapters.R
 		before:  before,
 		cmd:     "brew",
 		args:    []string{"upgrade", pkg},
-		onDone:  func() { invalidateBrewOutdated(pkg) },
+		onDone:  brewOutdatedQuery.invalidate,
 		afterFn: func() string { return a.installedVersion(ctx, pkg) },
 	})
 }

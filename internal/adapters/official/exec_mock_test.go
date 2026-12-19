@@ -56,6 +56,7 @@ func resetGoOwnerCache() {
 	goLinuxOwnerMu.Lock()
 	cachedGoToolInfoOK = false
 	cachedGoToolInfo = adapters.ToolInfo{}
+	cachedGoToolInfoOS = ""
 	cachedGoToolInfoPath = ""
 	goLinuxOwnerMu.Unlock()
 }
