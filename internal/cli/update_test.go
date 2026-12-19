@@ -80,6 +80,10 @@ type fakeUpdateAdapter struct {
 
 func (f *fakeUpdateAdapter) Name() string { return f.name }
 
+func (f *fakeUpdateAdapter) IsCustom() bool {
+	return f.trust == security.TrustCustomTrusted || f.trust == security.TrustCustomUntrusted
+}
+
 func (f *fakeUpdateAdapter) Detect() bool { return !f.noDetect }
 
 func (f *fakeUpdateAdapter) Check(ctx context.Context) (adapters.UpdateInfo, error) {
@@ -2460,10 +2464,22 @@ func TestExecutePlannedUpdate_CanonicalOSDelegation(t *testing.T) {
 			"macos": "my-tool-pkg",
 		},
 	}
-	planned := engine.PlannedUpdate{
-		ToolID:   "my-tool",
-		ToolName: "my-tool",
+	eng := engine.New(nil, "darwin", engine.WithAdapters([]adapters.Adapter{fakeMgr, fakeTool}))
+	plan, err := eng.Plan([]engine.CheckOutcome{
+		{
+			ToolID:          "my-tool",
+			ToolName:        "my-tool",
+			Status:          engine.StatusAvailable,
+			UpdateAvailable: true,
+		},
+	}, engine.Filter{})
+	if err != nil {
+		t.Fatalf("eng.Plan() error = %v", err)
 	}
+	if len(plan.Updates) != 1 {
+		t.Fatalf("expected 1 planned update, got %d", len(plan.Updates))
+	}
+	planned := plan.Updates[0]
 	var buf bytes.Buffer
 	r := output.NewRendererForced(&buf, false, false, true, false)
 
@@ -2610,24 +2626,24 @@ func TestResolveOwnerByID_NilAdapter(t *testing.T) {
 	}
 	// Slice containing nil elements should not panic
 	list := []adapters.Adapter{nil, fakeMgr, nil}
-	got := resolveOwnerByID("brew", list)
+	got := engine.AdapterByID("brew", list)
 	if got != fakeMgr {
 		t.Errorf("expected %v, got %v", fakeMgr, got)
 	}
-	gotNotFound := resolveOwnerByID("nonexistent", list)
+	gotNotFound := engine.AdapterByID("nonexistent", list)
 	if gotNotFound != nil {
 		t.Errorf("expected nil, got %v", gotNotFound)
 	}
 
 	// When allAdapters slice is provided but does not contain official manager "apt",
 	// it must NOT fall back to official.AdapterByName("apt") (which would resurrect disabled managers).
-	gotDisabled := resolveOwnerByID("apt", list)
+	gotDisabled := engine.AdapterByID("apt", list)
 	if gotDisabled != nil {
 		t.Errorf("expected nil when manager not in provided list, got %v", gotDisabled)
 	}
 
 	// When allAdapters is omitted, it falls back to official registry
-	gotFallback := resolveOwnerByID("apt")
+	gotFallback := engine.AdapterByID("apt")
 	if gotFallback == nil || gotFallback.Name() != "apt" {
 		t.Errorf("expected official apt fallback when no list provided, got %v", gotFallback)
 	}

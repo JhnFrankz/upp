@@ -9,7 +9,6 @@ import (
 	"github.com/JhnFrankz/upp/internal/adapters"
 	"github.com/JhnFrankz/upp/internal/engine"
 	"github.com/JhnFrankz/upp/internal/output"
-	"github.com/JhnFrankz/upp/internal/platform"
 	"github.com/JhnFrankz/upp/internal/security"
 )
 
@@ -49,10 +48,8 @@ func (s *UpdateSession) allAdaptersArg() [][]adapters.Adapter {
 // The single source of truth for the update command is PlannedUpdate.Command
 // (design D2 — declared equals planned). The single source of truth for risk
 // is PlannedUpdate.RiskCommand (design D3 — custom check/update elevated risk
-// prompts on both paths). Manager elevation prompts iff the manager's own
-// Info() declares privileges (design D4 — plan sets ManagerID on a manager
-// self-row iff it declares privileges, so pacman prompts while apt/brew/winget
-// keep their byte-identical auto-proceed decision).
+// prompts on both paths). Confirmation risk is evaluated directly from
+// RiskCommand in enforceRiskFor for every row.
 func (s *UpdateSession) ExecutePlannedUpdate(p engine.PlannedUpdate, a adapters.Adapter, index, total int) output.ToolResult {
 	if s == nil {
 		return output.ToolResult{
@@ -108,39 +105,14 @@ func (s *UpdateSession) ExecutePlannedUpdate(p engine.PlannedUpdate, a adapters.
 	var result adapters.Result
 	var updateErr error
 	if p.ManagerID != "" && p.PackageName != "" {
-		owner := resolveOwnerByID(p.ManagerID, s.allAdaptersArg()...)
+		owner := engine.AdapterByID(p.ManagerID, s.allAdaptersArg()...)
 		if updater, ok := owner.(adapters.PackageUpdater); ok {
 			result, updateErr = updater.UpdatePackage(s.Ctx, p.PackageName)
 		} else {
 			result, updateErr = a.Update(s.Ctx, false)
 		}
 	} else {
-		canonOS := s.OSName
-		if norm, err := platform.NormalizeOS(s.OSName); err == nil {
-			canonOS = norm
-		}
-
-		// Owned tools with a PackageUpdater manager delegate to
-		// updater.UpdatePackage(pkg); standalone tools run their own Update.
-		owner := engine.ResolvingOwner(a, canonOS, s.allAdaptersArg()...)
-		hasManager := false
-		if info.Manager != nil {
-			hasManager = info.Manager[s.OSName] != "" || info.Manager[canonOS] != ""
-		}
-		if owner != nil && hasManager {
-			if updater, ok := owner.(adapters.PackageUpdater); ok {
-				pkg := engine.OwnedPackage(a, canonOS)
-				if pkg != "" {
-					result, updateErr = updater.UpdatePackage(s.Ctx, pkg)
-				} else {
-					result, updateErr = a.Update(s.Ctx, false)
-				}
-			} else {
-				result, updateErr = a.Update(s.Ctx, false)
-			}
-		} else {
-			result, updateErr = a.Update(s.Ctx, false)
-		}
+		result, updateErr = a.Update(s.Ctx, false)
 	}
 
 	if updateErr != nil {
@@ -199,19 +171,4 @@ func (s *UpdateSession) ExecutePlannedUpdate(p engine.PlannedUpdate, a adapters.
 		Error:  engine.TimeoutErr(p.ToolName, "update", errMsg),
 		Stderr: errStderr,
 	}
-}
-
-// resolveOwnerByID looks up an owner adapter by ID directly from allAdapters (if provided).
-// When an explicit allAdapters slice is provided, it does not fall back to the official
-// registry, preventing resurrecting managers that the user disabled in config.
-func resolveOwnerByID(managerID string, allAdapters ...[]adapters.Adapter) adapters.Adapter {
-	if len(allAdapters) > 0 && allAdapters[0] != nil {
-		for _, a := range allAdapters[0] {
-			if a != nil && (a.Info().ID == managerID || a.Name() == managerID) {
-				return a
-			}
-		}
-		return nil
-	}
-	return adapters.AdapterByName(managerID)
 }

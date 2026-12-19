@@ -85,31 +85,27 @@ func resolveSessionAdapters(
 		return resolvedSession{}, fmt.Errorf("cannot detect platform: %w", err)
 	}
 
-	var allAdapters []adapters.Adapter
+	engOpts := make([]engine.Option, 0, 1)
 	if buildAdapterList != nil {
-		allAdapters = buildAdapterList(cfg, p.OS)
-	} else {
-		allAdapters, err = adapters.ResolveAdapters(cfg, p.OS)
-		if err != nil {
-			return resolvedSession{}, fmt.Errorf("cannot resolve tools: %w", err)
-		}
-	}
-	engOpts := []engine.Option{engine.WithAdapters(allAdapters)}
-	if buildAdapterList == nil {
-		if cacheDir, cerr := config.CacheDir(); cerr == nil {
-			engOpts = append(engOpts, engine.WithCheckCache(filepath.Join(cacheDir, "check-cache.json"), engine.DefaultCheckCacheTTL))
-		}
+		engOpts = append(engOpts, engine.WithAdapters(buildAdapterList(cfg, p.OS)))
+	} else if cacheDir, cerr := config.CacheDir(); cerr == nil {
+		engOpts = append(engOpts, engine.WithCheckCache(filepath.Join(cacheDir, "check-cache.json"), engine.DefaultCheckCacheTTL))
 	}
 	eng := engine.New(cfg, p.OS, engOpts...)
 
-	onlyList := ParseFilter(gf.Only)
-	if len(onlyList) > 0 {
-		FilterTools(adapterIDs(allAdapters), onlyList, errOut)
+	allAdapters, err := eng.Resolve(engine.Filter{})
+	if err != nil {
+		return resolvedSession{}, fmt.Errorf("cannot resolve tools: %w", err)
 	}
 
+	onlyList := ParseFilter(gf.Only)
 	filteredAdapters := allAdapters
 	if len(onlyList) > 0 {
-		filteredAdapters = engine.FilterAdapters(allAdapters, onlyList)
+		FilterTools(adapterIDs(allAdapters), onlyList, errOut)
+		filteredAdapters, err = eng.Resolve(engine.Filter{Only: onlyList})
+		if err != nil {
+			return resolvedSession{}, fmt.Errorf("cannot resolve filtered tools: %w", err)
+		}
 	}
 
 	return resolvedSession{

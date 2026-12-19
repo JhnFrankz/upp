@@ -360,3 +360,38 @@ func TestAuthorizeChecks_PrivilegesComeFromCheckCommand(t *testing.T) {
 		})
 	}
 }
+
+type nonCustomAdapter struct {
+	info adapters.ToolInfo
+}
+
+func (a *nonCustomAdapter) Name() string { return a.info.ID }
+func (a *nonCustomAdapter) Detect() bool { return true }
+func (a *nonCustomAdapter) Check(context.Context) (adapters.UpdateInfo, error) {
+	return adapters.UpdateInfo{CurrentVersion: "1.0.0"}, nil
+}
+func (a *nonCustomAdapter) Update(context.Context, bool) (adapters.Result, error) {
+	return adapters.Result{Success: true}, nil
+}
+func (a *nonCustomAdapter) Info() adapters.ToolInfo { return a.info }
+
+func TestNeedsCustomCheckConsent_OfficialNotNeutralized(t *testing.T) {
+	official := &nonCustomAdapter{
+		info: adapters.ToolInfo{
+			ID:           "official-shell",
+			Name:         "Official Shell",
+			Trust:        security.TrustOfficial,
+			CheckCommand: "tool --version && echo ok",
+		},
+	}
+	if adapters.NeedsCustomCheckConsent(official) {
+		t.Error("NeedsCustomCheckConsent(official) = true, want false")
+	}
+	custom, err := adapters.NewCustomAdapter("mytool", "mytool upgrade", "mytool --version && echo ok", false)
+	if err != nil {
+		t.Fatalf("NewCustomAdapter() error = %v", err)
+	}
+	if !adapters.NeedsCustomCheckConsent(custom) {
+		t.Error("NeedsCustomCheckConsent(custom with && check_cmd) = false, want true")
+	}
+}

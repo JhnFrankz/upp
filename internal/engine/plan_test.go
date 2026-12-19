@@ -962,13 +962,13 @@ func TestPlan_RowClassRiskCommands(t *testing.T) {
 		wantPrivs []string
 	}{
 		{
-			name:      "pacman self row uses the real sudo command and marks ManagerID",
+			name:      "pacman self row uses the real sudo command without self ManagerID",
 			osName:    platform.OSLinux,
 			all:       []adapters.Adapter{pacman},
 			id:        "pacman",
 			toolName:  "Pacman Package Manager",
 			wantRisk:  "sudo pacman -S --noconfirm pacman",
-			wantMgrID: "pacman",
+			wantMgrID: "",
 			wantPrivs: []string{"sudo"},
 		},
 		{
