@@ -2313,6 +2313,107 @@ func TestGo_LinuxAtomicSwapAndRollback(t *testing.T) {
 		}
 	})
 
+	t.Run("pre-backup rm failure aborts before moving /usr/local/go", func(t *testing.T) {
+		var recordedCalls [][]string
+		setExecFakes(t, execFakes{
+			lookPath: map[string]bool{"go": true},
+			cmdArgs: map[string]fakeResult{
+				"go":                            {stdout: "go version go1.22.0 linux/amd64"},
+				"sudo rm -rf /usr/local/go.bak": {err: errors.New("permission denied")},
+			},
+			recordedCmds: &recordedCalls,
+		})
+
+		adpt := &GoAdapter{}
+		res, err := adpt.Update(context.Background(), false)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if res.Success {
+			t.Fatal("expected failure when stale backup removal fails")
+		}
+		if res.Error == nil || !strings.Contains(res.Error.Error(), "/usr/local/go.bak") {
+			t.Errorf("error = %v, want mention of /usr/local/go.bak", res.Error)
+		}
+		if len(recordedCalls) != 1 {
+			t.Fatalf("recorded calls count = %d, want 1 (must not move /usr/local/go); calls: %v", len(recordedCalls), recordedCalls)
+		}
+	})
+
+	t.Run("swap failure with canceled ctx runs rollback with live context", func(t *testing.T) {
+		var recordedCalls [][]string
+		setExecFakes(t, execFakes{
+			lookPath: map[string]bool{"go": true},
+			cmdArgs: map[string]fakeResult{
+				"go": {stdout: "go version go1.22.0 linux/amd64"},
+			},
+			recordedCmds: &recordedCalls,
+		})
+
+		ctx, cancel := context.WithCancel(context.Background())
+		baseFn := runCmdArgsUpdateFn
+		var rollbackCalled bool
+		var rollbackCtxErr error
+		var rollbackHasDeadline bool
+		runCmdArgsUpdateFn = func(c context.Context, name string, args ...string) (string, string, error) {
+			if name == "sudo" && len(args) == 3 && args[0] == "mv" && args[2] == "/usr/local/go" && args[1] != "/usr/local/go.bak" {
+				cancel()
+				return "", "", context.Canceled
+			}
+			if name == "sudo" && len(args) == 3 && args[0] == "mv" && args[1] == "/usr/local/go.bak" && args[2] == "/usr/local/go" {
+				rollbackCalled = true
+				rollbackCtxErr = c.Err()
+				_, rollbackHasDeadline = c.Deadline()
+			}
+			return baseFn(c, name, args...)
+		}
+
+		adpt := &GoAdapter{}
+		res, err := adpt.Update(ctx, false)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if res.Success {
+			t.Fatal("expected failure on canceled swap")
+		}
+		if !rollbackCalled {
+			t.Fatal("expected rollback sudo mv /usr/local/go.bak /usr/local/go to be called")
+		}
+		if rollbackCtxErr != nil {
+			t.Errorf("rollback ctx.Err() = %v, want nil (detached context)", rollbackCtxErr)
+		}
+		if !rollbackHasDeadline {
+			t.Error("expected rollback context to have a bounded deadline")
+		}
+	})
+
+	t.Run("rollback failure is surfaced in result error", func(t *testing.T) {
+		setExecFakes(t, execFakes{
+			lookPath: map[string]bool{"go": true},
+			cmdArgs: map[string]fakeResult{
+				"go":                           {stdout: "go version go1.22.0 linux/amd64"},
+				"sudo mv staged /usr/local/go": {err: errors.New("mv: disk full")},
+				"sudo mv /usr/local/go.bak /usr/local/go": {err: errors.New("mv: backup missing")},
+			},
+		})
+
+		adpt := &GoAdapter{}
+		res, err := adpt.Update(context.Background(), false)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if res.Success {
+			t.Fatal("expected failure when swap and rollback both fail")
+		}
+		if res.Error == nil {
+			t.Fatal("expected non-nil error")
+		}
+		msg := res.Error.Error()
+		if !strings.Contains(msg, "disk full") || !strings.Contains(msg, "rollback of /usr/local/go.bak also failed") || !strings.Contains(msg, "backup missing") {
+			t.Errorf("error = %q, want both install and rollback failure details", msg)
+		}
+	})
+
 	t.Run("checksum mismatch aborts before privileged execution", func(t *testing.T) {
 		var recordedCalls [][]string
 		setExecFakes(t, execFakes{

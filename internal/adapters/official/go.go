@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/JhnFrankz/upp/internal/adapters"
 	"github.com/JhnFrankz/upp/internal/platform"
@@ -186,7 +187,21 @@ func (a *GoAdapter) Update(ctx context.Context, dryRun bool) (adapters.Result, e
 	stagedDir := filepath.Join(tmpDir, "go")
 	backedUp := false
 	if goTargetExistsFn() {
-		_, _, _ = runCmdArgsUpdate(ctx, "sudo", "rm", "-rf", "/usr/local/go.bak")
+		_, rmStderr, rmErr := runCmdArgsUpdate(ctx, "sudo", "rm", "-rf", "/usr/local/go.bak")
+		if rmErr != nil || hasFatalStderr(rmStderr) {
+			errMsg := rmErr
+			if errMsg == nil {
+				errMsg = fmt.Errorf("%s", truncate(rmStderr, 200))
+			}
+			return adapters.Result{
+				Success:    false,
+				Before:     before,
+				After:      before,
+				Error:      fmt.Errorf("go update failed: failed to remove stale backup /usr/local/go.bak: %w", errMsg),
+				Stderr:     rmStderr,
+				Privileges: privileges,
+			}, nil
+		}
 		_, stderr, err := runCmdArgsUpdate(ctx, "sudo", "mv", "/usr/local/go", "/usr/local/go.bak")
 		if err != nil || hasFatalStderr(stderr) {
 			errMsg := err
@@ -211,14 +226,24 @@ func (a *GoAdapter) Update(ctx context.Context, dryRun bool) (adapters.Result, e
 		if errMsg == nil {
 			errMsg = fmt.Errorf("%s", truncate(stderr, 200))
 		}
+		updateErr := fmt.Errorf("go update failed: %w", errMsg)
 		if backedUp {
-			_, _, _ = runCmdArgsUpdate(ctx, "sudo", "mv", "/usr/local/go.bak", "/usr/local/go")
+			rbCtx, rbCancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+			_, rbStderr, rbErr := runCmdArgsUpdate(rbCtx, "sudo", "mv", "/usr/local/go.bak", "/usr/local/go")
+			rbCancel()
+			if rbErr != nil || hasFatalStderr(rbStderr) {
+				rbErrMsg := rbErr
+				if rbErrMsg == nil {
+					rbErrMsg = fmt.Errorf("%s", truncate(rbStderr, 200))
+				}
+				updateErr = fmt.Errorf("go update failed: %w (rollback of /usr/local/go.bak also failed: %v)", errMsg, rbErrMsg)
+			}
 		}
 		return adapters.Result{
 			Success:    false,
 			Before:     before,
 			After:      before,
-			Error:      fmt.Errorf("go update failed: %w", errMsg),
+			Error:      updateErr,
 			Stderr:     stderr,
 			Privileges: privileges,
 		}, nil
