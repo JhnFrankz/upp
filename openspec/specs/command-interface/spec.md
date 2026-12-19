@@ -189,7 +189,7 @@ In TTY `upp update`, pending tools presented in the selector but not selected by
 
 ### Requirement: Single-Instance Process Concurrency Lock
 
-Mutating commands (`update`, `self-update`, and `uninstall`) MUST acquire an exclusive, cross-platform advisory file lock before executing modifications to protect against concurrent execution corruption.
+Mutating commands (`init`, `update`, `self-update`, and `uninstall`) MUST acquire an exclusive, cross-platform advisory file lock before executing modifications to protect against concurrent execution corruption.
 - The lock file MUST be located at `upp.lock` within the platform cache directory (`~/.cache/upp/upp.lock` on Unix, `%LOCALAPPDATA%\upp\upp.lock` on Windows).
 - The lock file MUST record the acquiring process ID (PID).
 - If another `upp` process currently holds the lock, the command MUST fail immediately, emitting `another instance of upp is currently running (PID: <pid>)`, and exit with a non-zero status.

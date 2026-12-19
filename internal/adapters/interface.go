@@ -163,7 +163,7 @@ type ToolInfo struct {
 	Kind           Kind
 	Manager        map[string]string // platform -> owning manager ID (nil for standalone)
 	ManagerPackage map[string]string // platform -> package name under that platform's manager
-	Command        string            // real update command; empty for official adapters
+	Command        string            // real update command; empty for manager-owned/delegated official adapters
 	Privileges     []string          // e.g., ["sudo"]
 
 	// CheckCommand is the custom tool's declared check command — the exact
@@ -180,8 +180,7 @@ type ToolInfo struct {
 	// PackageUpdateCommand is the manager adapter's per-package update
 	// command template carrying PackagePlaceholder, rendered per owned
 	// package via RenderPackageCommand (design D1/D2). Declared by package
-	// managers (apt/brew/winget/pacman); self-only managers (scoop) and
-	// KindTool adapters leave it empty.
+	// managers (apt/brew/winget/pacman/scoop); KindTool adapters leave it empty.
 	PackageUpdateCommand string
 }
 

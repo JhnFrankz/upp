@@ -2,13 +2,13 @@
 
 ## Purpose
 
-Defines the CI/CD contract for upp's GitHub Actions workflow (`.github/workflows/ci.yml`): run concurrency cancellation, per-job timeout bounds, static checks over scripts and workflow files, and the main branch protection delivery requirement. This domain does NOT amend the Release Process Specification: `needs: [test, lint]`, job-scoped `contents: write`, and the "no additional permissions MAY be granted" rule remain exactly as specified there.
+Defines the CI/CD contract for upp's GitHub Actions workflow (`.github/workflows/ci.yml`): run concurrency cancellation, per-job timeout bounds, static checks over scripts and workflow files, and the main branch protection delivery requirement. Release job-scoped `contents: write` and the "no additional permissions MAY be granted" rule remain as specified in the Release Process Specification, with `release` depending on `needs: [test, test-macos, lint]`.
 
 ## Requirements
 
 ### Requirement: Run Concurrency Cancellation
 
-CI MUST declare a concurrency group `ci-${{ github.ref }}`. CI MUST set `cancel-in-progress` to `${{ !startsWith(github.ref, 'refs/tags/') }}`: a newer run on the same non-tag ref MUST cancel the superseded run, and runs on `refs/tags/*` MUST NOT be cancelled.
+CI MUST declare a concurrency group `ci-${{ startsWith(github.ref, 'refs/tags/') && github.ref || format('{0}-{1}', github.event_name, github.ref) }}`. CI MUST set `cancel-in-progress` to `${{ !startsWith(github.ref, 'refs/tags/') }}`: a newer run on the same non-tag event+ref MUST cancel the superseded run, and runs on `refs/tags/*` MUST NOT be cancelled.
 
 | Scenario | GIVEN | WHEN | THEN |
 |----------|-------|------|------|

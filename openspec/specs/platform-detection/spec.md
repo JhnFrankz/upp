@@ -53,5 +53,5 @@ The system MUST allow the catalog to be extended via config file without recompi
 
 | Scenario | GIVEN | WHEN | THEN |
 |----------|-------|------|------|
-| Custom tool in config | Config has `[tools.custom.mytool]` | Catalog queried for `mytool` | Returns custom adapter entry |
+| Custom tool in config | Config has `[custom.mytool]` | Catalog queried for `mytool` | Returns custom adapter entry |
 | Duplicate id | Config defines tool with same id as official | Catalog merge | Official tool takes precedence, warning emitted |

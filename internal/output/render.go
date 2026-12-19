@@ -12,9 +12,8 @@ import (
 	"golang.org/x/term"
 )
 
-// LogPresenter defines the interface for emitting error and warning messages.
+// LogPresenter defines the interface for emitting warning messages.
 type LogPresenter interface {
-	Error(msg string)
 	Warning(msg string)
 }
 
@@ -176,14 +175,7 @@ func (r *Renderer) red(text string) string    { return r.colorize("31", text) }
 func (r *Renderer) yellow(text string) string { return r.colorize("33", text) }
 func (r *Renderer) cyan(text string) string   { return r.colorize("36", text) }
 
-// --- Error output ---
-
-// Error prints a prefixed error message.
-func (r *Renderer) Error(msg string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	_, _ = fmt.Fprintf(r.w, "%s %s\n", r.statusIcon(StatusFailed), r.red(msg))
-}
+// --- Warning output ---
 
 // Warning prints a warning message.
 func (r *Renderer) Warning(msg string) {

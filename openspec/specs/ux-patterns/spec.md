@@ -8,7 +8,7 @@ Output formatting, interactive prompts, summary display, and cross-platform term
 
 ### Requirement: Default Interactive Mode
 
-The system MUST be interactive by default. Official tool updates MUST NOT prompt (security-model takes precedence). Every custom tool update MUST pass the security-model risk matrix before execution, prompting only when the matrix requires confirmation. `--ci` MUST suppress prompts; `--quiet` MUST NOT suppress prompts.
+The system MUST be interactive by default. In interactive mode, official commands classified above `RiskLow` prompt before executing, while `RiskLow` official tools proceed without prompting (security-model takes precedence); in `--ci` mode, official shipped commands proceed automatically. Every custom tool update MUST pass the security-model risk matrix before execution, prompting only when the matrix requires confirmation. `--ci` MUST suppress prompts; `--quiet` MUST NOT suppress prompts.
 
 | Scenario | GIVEN | WHEN | THEN |
 |----------|-------|------|------|

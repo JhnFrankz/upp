@@ -31,7 +31,7 @@ Defines how upp releases are published: `make publish` guards and creates the ve
 
 ### Requirement: CI Release Gate
 
-CI MUST create a GitHub Release only for tag pushes matching `refs/tags/v*`, and only after the `test` and `lint` jobs pass (`needs: [test, lint]`). `workflow_dispatch` runs MUST build and upload artifacts but MUST NOT create a Release.
+CI MUST create a GitHub Release only for tag pushes matching `refs/tags/v*`, and only after the `test`, `test-macos`, and `lint` jobs pass (`needs: [test, test-macos, lint]`). `workflow_dispatch` runs MUST build and upload artifacts but MUST NOT create a Release.
 
 | Scenario | GIVEN | WHEN | THEN |
 |----------|-------|------|------|

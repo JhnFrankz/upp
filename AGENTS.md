@@ -22,7 +22,7 @@ This file is the source of repo conventions for AI code reviews (gga) and AI age
 
 ## Architecture
 
-- Package-per-layer layout under `internal/`: adapters (with `official/`), cli, config, doctor, engine, output, platform, security, selfupdate, uninstall.
+- Package-per-layer layout under `internal/`: adapters (with `official/`), archive, bufferpool, catalog, cli, config, doctor, engine, lock, output, platform, security, selfupdate, uninstall, version.
 - One adapter per supported tool; register new tools in the adapters registry. Follow the existing adapter pattern.
 - Respect the security/trust model (spec domain: `security-model`) when touching command execution or updates.
 

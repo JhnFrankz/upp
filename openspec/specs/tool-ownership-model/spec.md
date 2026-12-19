@@ -57,8 +57,8 @@ Given an owned tool (`gh`, `docker`, `go`, or custom tool declaring `manager`) a
 | gh delegates on Windows (winget) | Platform Windows, gh enabled, owned by winget | `gh.Update()` | Delegates to `winget.(PackageUpdater).UpdatePackage("GitHub.cli")` with package ID `GitHub.cli` |
 | docker delegates on Linux (pacman) | Platform Linux, docker enabled, owned by pacman | `docker.Update()` | Delegates to `pacman.(PackageUpdater).UpdatePackage("docker")` with package name `docker` |
 | docker delegates on macOS | Platform macOS, docker enabled, owned by brew | `docker.Update()` | Delegates to `brew.(PackageUpdater).UpdatePackage("docker")` with formula `docker` |
-| docker delegates on Windows | Platform Windows, docker enabled, owned by winget | `docker.Update()` | Delegates to `winget.(PackageUpdater).UpdatePackage("Docker.DockerCLI")` with package ID `Docker.DockerCLI` |
-| go delegates on macOS | Platform macOS, go enabled, owned by brew | `go.Update()` | Delegates to `brew.(PackageUpdater).UpdatePackage("go")` with formula `go` |
+| docker delegates on Windows | Platform Windows, docker enabled, owned by winget | `docker.Update()` | Delegates to `winget.(PackageUpdater).UpdatePackage("Docker.Docker")` with package ID `Docker.Docker` |
+| go delegates on macOS | Platform macOS, go enabled, owned by brew | `go.Update()` | Delegates to `brew.(PackageUpdater).UpdatePackage("golang")` with formula `golang` |
 | go standalone on Linux | Platform Linux, go enabled (no owner on Linux) | `go.Update()` | Uses native Go adapter update path without manager delegation |
 | PackageUpdater interface assertion | Owned tool resolved to manager adapter | `tool.Update()` | Asserts manager implements `PackageUpdater` and executes `UpdatePackage(pkg)`, returning error if assertion fails or update errors |
 | pacman implements PackageUpdater | Custom tool configured with `manager = "pacman"` and package `ripgrep` | `tool.Update()` | Asserts pacman implements `PackageUpdater` and delegates to `pacman.UpdatePackage("ripgrep")` |

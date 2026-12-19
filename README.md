@@ -6,7 +6,7 @@ upp detects installed tools, checks for updates, and applies them safely with in
 
 ## Features
 
-- **Cross-platform**: Linux (amd64, arm64), macOS (Intel, Apple Silicon), Windows (amd64)
+- **Cross-platform**: Linux (amd64, arm64), macOS (Intel, Apple Silicon), Windows (amd64, arm64)
 - **Official adapters**: apt, brew, pacman, npm, pnpm, nvm, bun, uv, gh, docker, go, opencode, winget, scoop
 - **Custom tools**: define your own update commands in `config.toml`
 - **Security**: trust levels, risk classification, and confirmation prompts for custom tools
@@ -25,14 +25,14 @@ upp detects installed tools, checks for updates, and applies them safely with in
 | pacman | Linux | `sudo pacman -S --noconfirm pacman` | Policy: Gated | Privileges: sudo |
 | winget | Windows | `winget upgrade winget` | Policy: AlwaysUpdate | Privileges: None |
 | scoop | Windows | `scoop update scoop` | Policy: AlwaysUpdate | Privileges: None |
-| nvm | Linux, macOS, Windows | `nvm install --lts` | Policy: Gated | Privileges: None |
+| nvm | Linux, macOS | `nvm install --lts` | Policy: Gated | Privileges: None |
 | npm | Linux, macOS, Windows | `npm update -g` | Policy: Gated | Privileges: None |
 | pnpm | Linux, macOS, Windows | `pnpm update -g` | Policy: Gated | Privileges: None |
 | bun | Linux, macOS, Windows | `bun upgrade` | Policy: AlwaysUpdate | Privileges: None |
 | uv | Linux, macOS, Windows | `uv self update && uv tool upgrade --all` | Policy: Gated | Privileges: None |
-| gh | Linux, macOS, Windows | `→ apt / brew / winget` | Policy: Gated | Privileges: None |
-| docker | Linux, macOS, Windows | `→ apt / brew / winget` | Policy: Gated | Privileges: None |
-| go | Linux, macOS, Windows | `manual binary replace / → brew / winget` | Policy: AlwaysUpdate | Privileges: None |
+| gh | Linux, macOS, Windows | `→ apt / pacman / brew / winget` | Policy: Gated | Privileges: None |
+| docker | Linux, macOS, Windows | `→ apt / pacman / brew / winget` | Policy: Gated | Privileges: None |
+| go | Linux, macOS, Windows | `manual binary replace (or apt/pacman) / → brew / winget` | Policy: Gated / AlwaysUpdate | Privileges: sudo (Linux manual) / None |
 | opencode | Linux, macOS, Windows | `opencode update` | Policy: AlwaysUpdate | Privileges: None |
 
 ## Installation
@@ -65,7 +65,7 @@ You can also pin a specific release using `$env:VERSION = "v0.8.0"` or customize
 
 ### Go Install
 
-If you have Go 1.24+ installed:
+If you have Go 1.22+ installed:
 
 ```bash
 go install github.com/JhnFrankz/upp/cmd/upp@latest
@@ -77,7 +77,7 @@ Precompiled binaries for all supported platforms are published on the [GitHub Re
 
 - **Linux**: `upp-linux-amd64.tar.gz`, `upp-linux-arm64.tar.gz`
 - **macOS**: `upp-darwin-arm64.tar.gz` (Apple Silicon), `upp-darwin-amd64.tar.gz` (Intel)
-- **Windows**: `upp-windows-amd64.zip`
+- **Windows**: `upp-windows-amd64.zip`, `upp-windows-arm64.zip`
 - **Checksums**: `checksums.txt` (SHA-256 for all packages)
 
 ### Build from source
@@ -134,6 +134,7 @@ In a terminal, `upp update` shows an interactive selection of pending updates be
 | `upp init` | First-run wizard: detect tools, generate `~/.config/upp/config.toml` | Yes | Yes (creates config) |
 | `upp self-update` | Update the upp binary itself (checks, verifies, asks for confirmation) | Yes (confirm) | Yes (replaces binary) |
 | `upp uninstall` | Remove upp: binary, historical backups, config, and cache directories (Zero-Sudo best-effort with interactive confirmation [y/N]) | Yes (confirm) | Yes (deletes files) |
+| `upp doctor` | Run environment diagnostics (config, lock, tool paths, network) | No | No |
 
 ## Self-update
 
@@ -141,7 +142,7 @@ In a terminal, `upp update` shows an interactive selection of pending updates be
 
 - **Deny paths**: non-TTY stdin or `--ci` deny the update with a clear message and exit non-zero — never hang, auto-proceed, or silently skip. Decline at the prompt = no changes, exit 0.
 - **Flags**: `self-update` accepts no flags in v1; `--only` is ignored. `--quiet` does not suppress the confirmation prompt.
-- **Limits**: development/dirty builds never claim updates (release builds only), Windows is not supported yet (fails closed), and releases must ship `checksums.txt` or the update fails closed.
+- **Limits**: development/dirty builds never claim updates (release builds only), and releases must ship `checksums.txt` or the update fails closed.
 
 ## Flags
 
@@ -152,7 +153,7 @@ Available on every command:
 | Flag | Shorthand | Description |
 |------|-----------|-------------|
 | `--quiet` | `-q` | Reduce output to essential status only (summary still shown) |
-| `--verbose` | `-v` | Enable verbose diagnostic output (subprocess stderr) on failure |
+| `--verbose` | `-v` | Enable verbose output and diagnostic details |
 | `--ci` | | Non-interactive mode: no prompts, exit non-zero on failure |
 | `--only <tools>` | | Process only these tools (comma-separated) |
 | `--version` | | Print the upp version and exit |
@@ -164,7 +165,7 @@ Available on every command:
 | Command | Flag | Shorthand | Description |
 |---------|------|-----------|-------------|
 | `update` | `--dry-run` | `-n` | Preview updates without applying |
-| `uninstall` | `--dry-run` | | List what `upp uninstall` would remove without deleting anything |
+| `uninstall` | `--dry-run` | `-n` | List what `upp uninstall` would remove without deleting anything |
 | `uninstall` | `--yes` | `-y` | Confirm uninstallation without interactive prompt (required in non-interactive / CI runs) |
 
 ## Configuration
@@ -173,9 +174,6 @@ Config file: `~/.config/upp/config.toml` on Linux/macOS, `%APPDATA%/upp/config.t
 
 ```toml
 version = 1
-
-[settings]
-interactive = true       # prompt before each update
 
 [tools.apt]
 enabled = true
@@ -217,20 +215,20 @@ Custom tools are treated as untrusted by default. See [Security & trust](#securi
 
 upp distinguishes two trust levels:
 
-- **Official**: adapters implemented and maintained by the upp project, shipped with the binary. They only invoke platform-native package managers or known official installers. Official tools always proceed automatically — they never show a confirmation prompt, not even in `--ci` mode.
+- **Official**: adapters implemented and maintained by the upp project, shipped with the binary. They only invoke platform-native package managers or known official installers. In interactive mode, official commands classified above `RiskLow` (e.g. `apt`, `pacman`, `uv`, `nvm`, Linux manual `go`) still prompt before executing; in `--ci` mode, official shipped commands proceed automatically.
 - **Custom**: user-defined commands from `[custom.*]` in the config. Untrusted by default.
 
-Every update action is displayed before execution: tool name, trust level, the command, and required privileges.
+Custom actions above `RiskLow` (and privileged official rows in interactive mode) display the tool name, trust level, command, risk level, and required privileges.
 
-The confirmation matrix below applies to **custom tools** (official tools are never prompted):
+The confirmation matrix below applies to **custom tools** (in `--ci`, any custom command above `RiskLow` fails closed, even when `trusted = true`):
 
 | Risk | Examples | `trusted = false` | `trusted = true` |
 |------|----------|-------------------|------------------|
 | Low | Non-destructive, no privileges | Proceeds with info | Proceeds silently |
-| Medium | May modify system state (`apt remove`, `brew uninstall`, chained commands) | Confirmation required | Proceeds with info |
-| High | `sudo`, `rm -rf`, pipe-to-shell, network to untrusted sources | Confirmation required | Confirmation required |
+| Medium | May modify system state (`apt remove`, `brew uninstall`, chained commands, file redirects) | Confirmation required | Proceeds with info (fails closed in `--ci`) |
+| High | `sudo`, `rm -rf`/`rm -fr`, pipe-to-shell, network to untrusted sources | Confirmation required | Confirmation required |
 
-High-risk operations always require confirmation, regardless of trust. In `--ci` mode no prompts are shown: a custom tool that would require confirmation fails with an error telling you to run interactively or mark the tool as `trusted = true`.
+High-risk operations always require confirmation, regardless of trust. In `--ci` mode no prompts are shown: any custom command or `check_cmd` above `RiskLow` fails closed, even when `trusted = true`.
 
 ## Platform support
 
@@ -241,12 +239,13 @@ High-risk operations always require confirmation, regardless of trust. In `--ci`
 | macOS | Intel (amd64) | Supported |
 | macOS | Apple Silicon (arm64) | Supported |
 | Windows | x86_64 (amd64) | Supported |
+| Windows | ARM64 (arm64) | Supported |
 
 ## Development
 
 ### Prerequisites
 
-- Go 1.24+
+- Go 1.22+
 - Make (optional)
 
 ### Build

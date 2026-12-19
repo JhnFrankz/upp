@@ -8,6 +8,12 @@ import (
 	"github.com/JhnFrankz/upp/internal/security"
 )
 
+var allAdapters = []adapters.Adapter{
+	aptAdapter, brewAdapter, pacmanAdapter, wingetAdapter, scoopAdapter,
+	nvmAdapter, npmAdapter, pnpmAdapter, bunAdapter, uvAdapter,
+	ghAdapter, dockerAdapter, goAdapter, openCodeAdapter,
+}
+
 func TestAllAdaptersCount(t *testing.T) {
 	all := allAdapters
 	if len(all) != 14 {
