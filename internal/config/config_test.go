@@ -805,3 +805,18 @@ func TestConfigPath_Concurrent(t *testing.T) {
 		t.Errorf("concurrent ConfigPath() error: %v", err)
 	}
 }
+
+func TestValidate_CustomCollidesWithOfficial(t *testing.T) {
+	cfg := DefaultConfig()
+	ApplyDefaults(cfg)
+	cfg.Custom["apt"] = CustomTool{Command: "echo custom"}
+
+	warnings, err := Validate(cfg)
+	if err != nil {
+		t.Fatalf("Validate() unexpected error for official/custom collision: %v", err)
+	}
+	want := `custom tool "apt" conflicts with official tool; official tool takes precedence`
+	if len(warnings) != 1 || warnings[0] != want {
+		t.Errorf("Validate() warnings = %q, want [%q]", warnings, want)
+	}
+}

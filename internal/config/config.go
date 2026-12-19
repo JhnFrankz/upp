@@ -279,6 +279,10 @@ func Validate(cfg *Config) ([]string, error) {
 
 	var warnings []string
 	for _, id := range ids {
+		if catalog.IsOfficial(id) {
+			warnings = append(warnings, fmt.Sprintf("custom tool %q conflicts with official tool; official tool takes precedence", id))
+			continue
+		}
 		custom := cfg.Custom[id]
 		if custom.Command == "" {
 			return nil, fmt.Errorf("custom tool %q missing required 'command' field", id)

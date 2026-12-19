@@ -414,3 +414,41 @@ func TestResolveAdapters_RespectsToolConfigPlatforms(t *testing.T) {
 		t.Errorf("macmanaged on darwin = %v (manager=%v), want manager[macos]=brew", ok, a.Info().Manager)
 	}
 }
+
+func TestResolveAdapters_CustomOfficialIDCollisionSkipped(t *testing.T) {
+	officialBrew := &mockAdapter{name: "brew", kind: KindManager, platforms: []string{platform.OSMacOS}}
+	p := &mockProvider{
+		adapters: []Adapter{officialBrew},
+		byName:   map[string]Adapter{"brew": officialBrew},
+	}
+
+	cfg := &config.Config{
+		Tools: map[string]config.ToolConfig{
+			"brew": {Enabled: true},
+		},
+		Custom: map[string]config.CustomTool{
+			"brew":    {Command: "echo shadow"},
+			"my-tool": {Command: "my-tool --update"},
+		},
+	}
+
+	resolved, err := resolveAdaptersWithProvider(cfg, "macos", p)
+	if err != nil {
+		t.Fatalf("resolveAdaptersWithProvider() error = %v", err)
+	}
+	if len(resolved) != 2 {
+		t.Fatalf("resolved len = %d, want 2 (official brew + my-tool)", len(resolved))
+	}
+	brewCount := 0
+	for _, a := range resolved {
+		if a.Name() == "brew" {
+			brewCount++
+			if _, isCustom := a.(*CustomAdapter); isCustom {
+				t.Errorf("colliding custom adapter must not replace or shadow official brew")
+			}
+		}
+	}
+	if brewCount != 1 {
+		t.Errorf("brew count = %d, want 1", brewCount)
+	}
+}
