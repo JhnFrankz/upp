@@ -61,6 +61,11 @@ func (s *UpdateSession) RunSequential(filteredAdapters []adapters.Adapter) error
 	hasFailure := false
 	updateIndex := 0
 	updateTotal := len(plan.Updates)
+	defer func() {
+		if !s.UpdateFlags.DryRun && updateIndex > 0 && s.Engine != nil {
+			s.Engine.InvalidateCheckCache()
+		}
+	}()
 
 	for i, a := range filteredAdapters {
 		if err := s.Ctx.Err(); err != nil {
@@ -147,10 +152,6 @@ func (s *UpdateSession) RunSequential(filteredAdapters []adapters.Adapter) error
 				Status: output.StatusSkipped,
 			}
 		}
-	}
-
-	if !s.UpdateFlags.DryRun && updateIndex > 0 && s.Engine != nil {
-		s.Engine.InvalidateCheckCache()
 	}
 
 	summary := output.Summary{
@@ -310,6 +311,11 @@ func (s *UpdateSession) RunInteractive(filteredAdapters []adapters.Adapter) erro
 	hasFailure := false
 	updateIndex := 0
 	updateTotal := len(selected)
+	defer func() {
+		if !s.UpdateFlags.DryRun && updateIndex > 0 && s.Engine != nil {
+			s.Engine.InvalidateCheckCache()
+		}
+	}()
 	for i := range outcomes {
 		oc := &outcomes[i]
 		id := outcomeSelectionID(oc)
@@ -370,10 +376,6 @@ func (s *UpdateSession) RunInteractive(filteredAdapters []adapters.Adapter) erro
 			})
 			hasFailure = true
 		}
-	}
-
-	if !s.UpdateFlags.DryRun && updateIndex > 0 && s.Engine != nil {
-		s.Engine.InvalidateCheckCache()
 	}
 
 	s.Renderer.UpdateSummary(output.Summary{Results: results, DryRun: s.UpdateFlags.DryRun})

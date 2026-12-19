@@ -224,7 +224,7 @@ The confirmation matrix below applies to **custom tools** (in `--ci`, any custom
 
 | Risk | Examples | `trusted = false` | `trusted = true` |
 |------|----------|-------------------|------------------|
-| Low | Non-destructive, no privileges | Proceeds with info | Proceeds silently |
+| Low | Non-destructive, no privileges | Proceeds with info | Proceeds with info |
 | Medium | May modify system state (`apt remove`, `brew uninstall`, chained commands, file redirects) | Confirmation required | Proceeds with info (fails closed in `--ci`) |
 | High | `sudo`, `rm -rf`/`rm -fr`, pipe-to-shell, network to untrusted sources | Confirmation required | Confirmation required |
 
@@ -301,7 +301,7 @@ make smoke
 
 ### CI
 
-`.github/workflows/ci.yml` runs on every push/PR: vet, a gofmt format gate, unit and race tests, a build, and the smoke test, plus golangci-lint (v2.13.2) in a separate job. On version tags (`v*`) the release job (after `test` and `lint` pass) builds the assets and publishes the GitHub Release; a manual dispatch builds and uploads the assets as artifacts without publishing.
+`.github/workflows/ci.yml` runs on every push/PR: vet, a gofmt format gate, unit and race tests, a build, and the smoke test, plus golangci-lint (v2.13.2) in a separate job. On version tags (`v*`) the release job (after `test`, `test-macos`, and `lint` pass) builds the assets and publishes the GitHub Release; a manual dispatch builds and uploads the assets as artifacts without publishing.
 
 ### Release
 

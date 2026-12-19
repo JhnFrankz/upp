@@ -116,6 +116,8 @@ func TestRunDashboard_CustomToolDisabledAndNoDoubleCount(t *testing.T) {
 			// Custom tool 4: restricted to macos only (must not count as available or enabled on linux)
 			cfg.Custom["custom-macos"] = config.CustomTool{Command: "echo 4"}
 			cfg.Tools["custom-macos"] = config.ToolConfig{Enabled: true, Platforms: []string{"darwin"}}
+			// Custom tool 5: collides with off-platform official tool (winget) — must not count on linux
+			cfg.Custom["winget"] = config.CustomTool{Command: "echo shadow-winget"}
 			return cfg, nil, nil
 		},
 		detectPlatform: func() (platform.Platform, error) {

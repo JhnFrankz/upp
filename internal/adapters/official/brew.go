@@ -136,7 +136,7 @@ func (a *BrewAdapter) Update(ctx context.Context, dryRun bool) (adapters.Result,
 	// intentionally avoided — it is non-canonical and is a known portable-ruby
 	// footgun (Homebrew's ruby shims make it error-prone).
 	return executeUpdateCmd(ctx, updateExecConfig{
-		label:  "brew upgrade",
+		label:  "brew update",
 		before: before,
 		cmd:    "brew",
 		args:   []string{"update"},
