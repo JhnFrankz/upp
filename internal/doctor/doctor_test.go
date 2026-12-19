@@ -936,19 +936,38 @@ func TestDefaultFindAllPaths_SymlinkAndHardlinkDeduplication(t *testing.T) {
 }
 
 func TestDoctor_NetworkParallel(t *testing.T) {
+	started := make(chan struct{}, 2)
+	release := make(chan struct{})
 	deps := DoctorDeps{
 		HTTPGet: func(ctx context.Context, url string) (int, error) {
-			time.Sleep(50 * time.Millisecond)
-			return 200, nil
+			started <- struct{}{}
+			select {
+			case <-release:
+				return 200, nil
+			case <-ctx.Done():
+				return 0, ctx.Err()
+			}
 		},
 	}
 
-	start := time.Now()
-	results := checkNetwork(context.Background(), nil, deps)
-	duration := time.Since(start)
+	bothStarted := make(chan bool, 1)
+	go func() {
+		for i := 0; i < 2; i++ {
+			select {
+			case <-started:
+			case <-time.After(2 * time.Second):
+				close(release)
+				bothStarted <- false
+				return
+			}
+		}
+		close(release)
+		bothStarted <- true
+	}()
 
-	if duration >= 85*time.Millisecond {
-		t.Errorf("checkNetwork took %v, expected < 85ms (indicating parallel execution)", duration)
+	results := checkNetwork(context.Background(), nil, deps)
+	if !<-bothStarted {
+		t.Error("checkNetwork did not issue both HTTP requests concurrently")
 	}
 
 	if len(results) != 2 {
@@ -1067,11 +1086,6 @@ func TestGetPathDirs_Deduplication(t *testing.T) {
 }
 
 func TestGetPathDirs_Concurrent(t *testing.T) {
-	orig := os.Getenv("PATH")
-	defer func() {
-		_ = os.Setenv("PATH", orig)
-	}()
-
 	var wg sync.WaitGroup
 	for i := 0; i < 20; i++ {
 		wg.Add(1)
@@ -1544,14 +1558,15 @@ func TestDoctorPackage_NoOfficialAdaptersImport(t *testing.T) {
 }
 
 func TestDiagnose_ToolPaths_DuplicateAdaptersPrioritizesDetecting(t *testing.T) {
+	tmpDir := t.TempDir()
 	deps := DoctorDeps{
-		ConfigPath: func() (string, error) { return "/tmp/config.toml", nil },
-		ConfigDir:  func() (string, error) { return "/tmp", nil },
-		CacheDir:   func() (string, error) { return "/tmp", nil },
+		ConfigPath: func() (string, error) { return filepath.Join(tmpDir, "config.toml"), nil },
+		ConfigDir:  func() (string, error) { return tmpDir, nil },
+		CacheDir:   func() (string, error) { return tmpDir, nil },
 		LoadConfig: func() (*config.Config, []string, error) {
 			return &config.Config{}, nil, nil
 		},
-		LockPath:     func() (string, error) { return "/tmp/lock", nil },
+		LockPath:     func() (string, error) { return filepath.Join(tmpDir, "lock"), nil },
 		ProcessAlive: func(pid int) bool { return false },
 		TryLock:      func(f *os.File) error { return nil },
 		LookPath:     func(name string) (string, error) { return "", os.ErrNotExist },

@@ -131,11 +131,21 @@ jobs:
       - name: Shellcheck
         run: shellcheck -S warning scripts/install.sh scripts/smoke-test.sh scripts/publish-release.sh
 
+      - name: Cache actionlint
+        uses: actions/cache@v4
+        with:
+          path: ~/go/bin/actionlint
+          key: actionlint-v1.7.7-${{ runner.os }}
+
       - name: Actionlint
         # Pinned to the exact version used by the local `go run` gate so the
         # CI check and the local check can never disagree; bump deliberately
         # and verify locally first.
-        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 .github/workflows/ci.yml
+        run: |
+          if [ ! -x "$(go env GOPATH)/bin/actionlint" ]; then
+            go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+          fi
+          "$(go env GOPATH)/bin/actionlint" .github/workflows/ci.yml
 
   release:
     name: Release assets

@@ -615,14 +615,19 @@ func TestPrepare(t *testing.T) {
 		}
 	})
 
-	t.Run("cleans up downloaded archive file on success and failure", func(t *testing.T) {
+	t.Run("cleans up downloaded archive file on success", func(t *testing.T) {
+		tmp := t.TempDir()
+		t.Setenv("TMPDIR", tmp)
+		t.Setenv("TEMP", tmp)
+		t.Setenv("TMP", tmp)
+
 		archive := newArchive(t)
 		ts := newReleaseServer(t, http.StatusOK, `{"tag_name":"v0.1.1"}`,
 			archive, []byte(checksumLine(t, archive, "upp-linux-amd64.tar.gz")), nil)
 		defer ts.Close()
 		c, _ := newTestClient(t, ts)
 
-		before, err := filepath.Glob(filepath.Join(os.TempDir(), "upp-download-*.tar.gz"))
+		before, err := filepath.Glob(filepath.Join(tmp, "upp-download-*.tar.gz"))
 		if err != nil {
 			t.Fatalf("glob temp downloads: %v", err)
 		}
@@ -631,12 +636,12 @@ func TestPrepare(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Prepare: %v", err)
 		}
+		t.Cleanup(func() { _ = os.RemoveAll(filepath.Dir(binPath)) })
 		if rel.Tag != "v0.1.1" {
 			t.Errorf("Prepare release = %+v, want tag v0.1.1", rel)
 		}
-		_ = binPath
 
-		after, err := filepath.Glob(filepath.Join(os.TempDir(), "upp-download-*.tar.gz"))
+		after, err := filepath.Glob(filepath.Join(tmp, "upp-download-*.tar.gz"))
 		if err != nil {
 			t.Fatalf("glob temp downloads: %v", err)
 		}
@@ -646,13 +651,18 @@ func TestPrepare(t *testing.T) {
 	})
 
 	t.Run("cleans up downloaded archive file on checksum mismatch failure", func(t *testing.T) {
+		tmp := t.TempDir()
+		t.Setenv("TMPDIR", tmp)
+		t.Setenv("TEMP", tmp)
+		t.Setenv("TMP", tmp)
+
 		archive := newArchive(t)
 		ts := newReleaseServer(t, http.StatusOK, `{"tag_name":"v0.1.1"}`,
 			archive, []byte(strings.Repeat("0", 64)+"  upp-linux-amd64.tar.gz\n"), nil)
 		defer ts.Close()
 		c, _ := newTestClient(t, ts)
 
-		before, err := filepath.Glob(filepath.Join(os.TempDir(), "upp-download-*.tar.gz"))
+		before, err := filepath.Glob(filepath.Join(tmp, "upp-download-*.tar.gz"))
 		if err != nil {
 			t.Fatalf("glob temp downloads: %v", err)
 		}
@@ -662,7 +672,7 @@ func TestPrepare(t *testing.T) {
 			t.Fatalf("Prepare error = %v, want ErrChecksumMismatch", err)
 		}
 
-		after, err := filepath.Glob(filepath.Join(os.TempDir(), "upp-download-*.tar.gz"))
+		after, err := filepath.Glob(filepath.Join(tmp, "upp-download-*.tar.gz"))
 		if err != nil {
 			t.Fatalf("glob temp downloads: %v", err)
 		}
