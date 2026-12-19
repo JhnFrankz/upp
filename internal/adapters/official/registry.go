@@ -38,11 +38,6 @@ var (
 	}
 )
 
-// ToolNamesForPlatform returns the slice of tool IDs supported on the given OS without heap allocations.
-func ToolNamesForPlatform(os string) []string {
-	return catalog.ToolNamesForPlatform(os)
-}
-
 // AdaptersForPlatform returns only the adapters relevant to the given OS.
 // OS constants should come from the platform package (e.g., platform.OSLinux).
 func AdaptersForPlatform(os string) []adapters.Adapter {

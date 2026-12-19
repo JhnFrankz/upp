@@ -144,7 +144,7 @@ func buildPlannedUpdate(oc CheckOutcome, filter Filter, idx adapterIndex, osName
 		}
 	}
 
-	if policy != adapters.PolicyAlwaysUpdate && !oc.UpdateAvailable && !filter.All {
+	if policy != adapters.PolicyAlwaysUpdate && !oc.UpdateAvailable {
 		return PlannedUpdate{}, false
 	}
 
@@ -178,7 +178,6 @@ func buildPlannedUpdate(oc CheckOutcome, filter Filter, idx adapterIndex, osName
 		ToolName:       toolName,
 		ManagerID:      managerID,
 		PackageName:    packageName,
-		UpdatePolicy:   policy,
 		CurrentVersion: oc.CurrentVersion,
 		LatestVersion:  oc.LatestVersion,
 		RiskCommand:    riskCmd,

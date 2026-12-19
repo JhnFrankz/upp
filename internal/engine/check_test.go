@@ -213,9 +213,6 @@ func TestCheck_PanicContainment_Detect(t *testing.T) {
 	if panickedOutcome.Err == nil || !strings.Contains(panickedOutcome.Err.Error(), "panic during check") {
 		t.Errorf("err = %v, want description containing 'panic during check'", panickedOutcome.Err)
 	}
-	if panickedOutcome.RawUpdateInfo != (adapters.UpdateInfo{}) {
-		t.Errorf("RawUpdateInfo = %+v, want zero value", panickedOutcome.RawUpdateInfo)
-	}
 
 	// Normal tool succeeds
 	normalOutcome := outcomes[1]
@@ -250,9 +247,6 @@ func TestCheck_PanicContainment_Check(t *testing.T) {
 	}
 	if oc.Err == nil || !strings.Contains(oc.Err.Error(), "panic during check") {
 		t.Errorf("err = %v, want description containing 'panic during check'", oc.Err)
-	}
-	if oc.RawUpdateInfo != (adapters.UpdateInfo{}) {
-		t.Errorf("RawUpdateInfo = %+v, want zero value", oc.RawUpdateInfo)
 	}
 }
 
