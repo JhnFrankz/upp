@@ -181,14 +181,16 @@ func TestCoalescedQuery_PanicAndDetachedCtx(t *testing.T) {
 			err error
 		}
 		chB := make(chan resB, 1)
+		bEntered := make(chan struct{})
 		go func() {
+			close(bEntered)
 			out, err := q.run(context.Background(), func(context.Context) (string, error) {
 				return "unexpected-second-run", nil
 			})
 			chB <- resB{out, err}
 		}()
 
-		time.Sleep(10 * time.Millisecond)
+		<-bEntered
 		cancelA()
 		if err := <-errA; !errors.Is(err, context.Canceled) {
 			t.Fatalf("caller A err = %v, want context.Canceled", err)

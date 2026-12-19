@@ -35,8 +35,11 @@ func TestCommandStreams_ListWritesToCobraOut(t *testing.T) {
 		t.Fatalf("root.Execute(list) error: %v", err)
 	}
 
-	if stdoutBuf.Len() == 0 && stderrBuf.Len() == 0 {
-		t.Error("expected output to be written to Cobra out/err buffers")
+	if stdoutBuf.Len() == 0 {
+		t.Error("expected output to be written to Cobra stdout buffer")
+	}
+	if !strings.Contains(stderrBuf.String(), "nonexistent-tool") {
+		t.Errorf("expected unknown-tool warning on Cobra stderr buffer, got %q", stderrBuf.String())
 	}
 }
 

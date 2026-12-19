@@ -764,8 +764,9 @@ func TestSelector_SplitArrowOverSlowPipe(t *testing.T) {
 
 	go func() {
 		defer func() { _ = pw.Close() }()
+		// io.Pipe synchronizes writes with reader consumption, so two sequential
+		// writes deterministically exercise a split arrow burst without sleeping.
 		_, _ = pw.Write([]byte{0x1b})
-		time.Sleep(5 * time.Millisecond)
 		_, _ = pw.Write([]byte("[B \r"))
 	}()
 

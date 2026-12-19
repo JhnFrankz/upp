@@ -3,6 +3,7 @@ package doctor
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/JhnFrankz/upp/internal/adapters"
@@ -19,21 +20,22 @@ func BenchmarkDiagnose_Mocked(b *testing.B) {
 		&mockAdapter{name: "rust", installed: true},
 	}
 
+	tmpDir := b.TempDir()
 	deps := DoctorDeps{
 		ConfigPath: func() (string, error) {
-			return "/tmp/config.toml", nil
+			return filepath.Join(tmpDir, "config.toml"), nil
 		},
 		ConfigDir: func() (string, error) {
-			return "/tmp", nil
+			return tmpDir, nil
 		},
 		CacheDir: func() (string, error) {
-			return "/tmp", nil
+			return tmpDir, nil
 		},
 		LoadConfig: func() (*config.Config, []string, error) {
 			return &config.Config{}, nil, nil
 		},
 		LockPath: func() (string, error) {
-			return "/tmp/upp.lock", nil
+			return filepath.Join(tmpDir, "upp.lock"), nil
 		},
 		ProcessAlive: func(pid int) bool {
 			return false
