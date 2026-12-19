@@ -49,7 +49,7 @@ Confirmation MUST be classified by the REAL privileges and risk of the command t
 | `--ci` pacman privileged proceeds | Linux, `--ci`, pacman update requires `sudo` | `upp update --ci` | Proceeds: the command is an official, shipped declaration |
 | Apt privileged update prompts | Linux, apt self-update (`sudo apt install -y --only-upgrade apt`) declares no `Privileges` | `upp update` (interactive) | Prompts for confirmation — classified by the REAL command, not by the adapter's declarations |
 | Gate input is the executed command | Any managed adapter row planned (pacman included) | `upp update` plan built | `plan.RiskCommand` byte-equals the command the update path executes; plan privileges equal the adapter's declared privileges |
-| Custom manager-delegated confirm | Custom tool with `manager = "pacman"` | Update requested | Classified/confirmed by the delegated manager's real self-update command (`sudo pacman -S --noconfirm pacman`, sudo) — never a synthesized `pacman upgrade <tool>` string |
+| Custom manager-delegated confirm | Custom tool with `manager = "pacman"` | Update requested | Classified/confirmed by the delegated manager's per-package command (`sudo pacman -S --noconfirm <pkg>`, sudo) — never a synthesized `pacman upgrade <tool>` string |
 
 (Previously: confirmation applied only to custom tool updates; owned-tool rows were `TrustOfficial` and always auto-proceeded (`ConfirmAuto`), so a sudo-heavy manager group update would run without prompting.)
 
@@ -187,7 +187,7 @@ The displayed command and privileges MUST be the adapter-declared command that w
 | Standard update | Updating `npm` | Action displayed | Shows: "npm (official) — `npm update -g` — no privileges" |
 | Custom update | Updating `mytool` | Action displayed | Shows: "mytool (custom) — `mytool --update` — sudo required" |
 | Pacman row transparency | pacman package update planned | Action displayed | Shows `sudo pacman -S --noconfirm <pkg>` with sudo privileges |
-| Custom delegated transparency | Custom tool with `manager = "pacman"` | Action displayed | Shows the manager's real self-update command (`sudo pacman -S --noconfirm pacman`, sudo), not a synthesized string |
+| Custom delegated transparency | Custom tool with `manager = "pacman"` | Action displayed | Shows the manager's per-package command (`sudo pacman -S --noconfirm <pkg>`, sudo), not a synthesized string |
 ### Requirement: Zero-Sudo Uninstallation Policy
 
 `upp uninstall` MUST NEVER invoke `sudo` or attempt automatic privilege escalation. If any binary, backup, configuration, or cache directory cannot be removed due to insufficient filesystem permissions, the command MUST perform best-effort removal of all accessible targets, emit OS- and target-appropriate actionable manual remediation commands (e.g. `sudo rm -f <file>` / `sudo rm -rf <dir>` on Unix, `Remove-Item -Force` on Windows), and exit with status 1. Destructive uninstallation requires explicit interactive confirmation or `-y`/`--yes`, and fails closed in CI/headless environments to prevent unintentional data destruction.

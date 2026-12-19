@@ -22,12 +22,6 @@ var (
 	uvAdapter       = &UvAdapter{}
 	wingetAdapter   = &WingetAdapter{}
 
-	allAdapters = []adapters.Adapter{
-		aptAdapter, brewAdapter, pacmanAdapter, wingetAdapter, scoopAdapter,
-		nvmAdapter, npmAdapter, pnpmAdapter, bunAdapter, uvAdapter,
-		ghAdapter, dockerAdapter, goAdapter, openCodeAdapter,
-	}
-
 	linuxAdapters = []adapters.Adapter{
 		aptAdapter, brewAdapter, pacmanAdapter, nvmAdapter, npmAdapter,
 		pnpmAdapter, bunAdapter, uvAdapter, ghAdapter, dockerAdapter,

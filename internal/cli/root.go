@@ -5,7 +5,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/JhnFrankz/upp/internal/adapters/official"
+	"github.com/JhnFrankz/upp/internal/catalog"
 	"github.com/JhnFrankz/upp/internal/config"
 	"github.com/JhnFrankz/upp/internal/output"
 	"github.com/JhnFrankz/upp/internal/platform"
@@ -54,7 +54,7 @@ func runDashboard(gf *GlobalFlags, version string, w io.Writer, deps dashboardDe
 	}
 
 	// Count enabled tools vs available platform catalog tools + custom tools
-	names := official.ToolNamesForPlatform(p.OS)
+	names := catalog.ToolNamesForPlatform(p.OS)
 	officialSet := make(map[string]bool, len(names))
 
 	enabledCount := 0

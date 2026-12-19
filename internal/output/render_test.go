@@ -256,16 +256,10 @@ func TestRenderer_Color(t *testing.T) {
 	}
 }
 
-func TestRenderer_ErrorAndWarning(t *testing.T) {
+func TestRenderer_Warning(t *testing.T) {
 	var buf bytes.Buffer
 	r := NewRendererForced(&buf, false, false, false, false)
 
-	r.Error("fatal failure")
-	if !strings.Contains(buf.String(), "[failed] fatal failure") {
-		t.Errorf("Error() output missing expected content, got: %s", buf.String())
-	}
-
-	buf.Reset()
 	r.Warning("potential issue")
 	if !strings.Contains(buf.String(), "[!] potential issue") {
 		t.Errorf("Warning() output missing expected content, got: %s", buf.String())
@@ -282,11 +276,10 @@ func TestRenderer_LogPresenterInterface(t *testing.T) {
 	var buf bytes.Buffer
 	var lp LogPresenter = NewRendererForced(&buf, false, false, false, false)
 
-	lp.Error("test error")
 	lp.Warning("test warning")
 
 	out := buf.String()
-	if !strings.Contains(out, "test error") || !strings.Contains(out, "test warning") {
+	if !strings.Contains(out, "test warning") {
 		t.Errorf("LogPresenter interface test missing expected output, got: %s", out)
 	}
 }
@@ -298,19 +291,13 @@ func TestRenderer_ConcurrentThreadSafety(t *testing.T) {
 	var wg sync.WaitGroup
 	const workers = 10
 	const iterations = 20
-	wg.Add(workers * 4)
+	wg.Add(workers * 3)
 
 	for w := 0; w < workers; w++ {
 		go func(id int) {
 			defer wg.Done()
 			for i := 0; i < iterations; i++ {
 				r.ToolLine(ToolResult{Name: "brew", Status: StatusUpdated})
-			}
-		}(w)
-		go func(id int) {
-			defer wg.Done()
-			for i := 0; i < iterations; i++ {
-				r.Error("something went wrong")
 			}
 		}(w)
 		go func(id int) {

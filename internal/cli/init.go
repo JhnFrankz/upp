@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/JhnFrankz/upp/internal/adapters/official"
+	"github.com/JhnFrankz/upp/internal/catalog"
 	"github.com/JhnFrankz/upp/internal/config"
 	"github.com/JhnFrankz/upp/internal/engine"
 	"github.com/JhnFrankz/upp/internal/lock"
@@ -198,7 +199,7 @@ func runInit(ctx context.Context, gf *GlobalFlags, deps initDeps) error {
 
 	// Build config with detected tools in a single pass
 	cfg := config.DefaultConfig()
-	names := official.ToolNamesForPlatform(p.OS)
+	names := catalog.ToolNamesForPlatform(p.OS)
 	cfg.Tools = make(map[string]config.ToolConfig, len(names))
 	detectedSet := make(map[string]bool, len(detected))
 	for _, id := range detected {

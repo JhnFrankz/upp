@@ -40,7 +40,7 @@ Minimum config structure:
   manager = "brew"   # optional: declare an owning manager
 ```
 
-A custom tool MAY declare an owning `manager` key naming a known official manager (apt, brew, winget, scoop) for the tool's platform. When declared, the custom tool MUST group and update under that manager; an unknown or non-manager `manager` value MUST be ignored with a warning (forward-compatible). The `[settings]` section MUST NOT contain an output-language key: upp output is English-only. A `language` or `interactive` key in an existing config file is ignored (unknown settings are tolerated for forward compatibility) and MUST NOT be written by `upp init`. The `manager` key MUST NOT be written by `upp init` (an optional, user-declared field).
+A custom tool MAY declare an owning `manager` key naming a known official manager (apt, brew, pacman, winget, scoop) for the tool's platform. When declared, the custom tool MUST group and update under that manager; an unknown or non-manager `manager` value MUST be ignored with a warning (forward-compatible). The `[settings]` section MUST NOT contain an output-language key: upp output is English-only. A `language` or `interactive` key in an existing config file is ignored (unknown settings are tolerated for forward compatibility) and MUST NOT be written by `upp init`. The `manager` key MUST NOT be written by `upp init` (an optional, user-declared field).
 
 | Scenario | GIVEN | WHEN | THEN |
 |----------|-------|------|------|

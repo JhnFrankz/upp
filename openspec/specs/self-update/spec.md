@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`upp self-update` replaces the running upp binary with a sha256-verified release build: detect → compare → download → verify → confirm → atomic replace. It is the only self-modifying command and the containment boundary for all in-process network code (HTTPS-only, stdlib only, no new dependencies).
+`upp self-update` replaces the running upp binary with a sha256-verified release build: detect → compare → download → verify → confirm → atomic replace. It is the only self-modifying command; all in-process network code across the repo (`self-update`, `opencode`, `go_release`, and `doctor` network probes) uses HTTPS-only stdlib `net/http` with no extra dependencies.
 
 ## Requirements
 

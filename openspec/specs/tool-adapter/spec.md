@@ -45,7 +45,7 @@ Every standalone official tool adapter — one with no resolving owner on the pl
 | pacman declares sudo | pacman adapter on Linux | Adapter declaration read | Declares `Privileges=["sudo"]` and the per-package command `sudo pacman -S --noconfirm <pkg>` |
 | Declared equals executed | pacman package row planned | Plan `RiskCommand` compared against the command the pacman update path executes | Byte-identical command; identical privileges |
 | apt/brew/winget byte-stable | apt, brew, winget rows planned | Plan `RiskCommand` compared against executed commands | Byte-identical to the commands executed today (no prompt churn) |
-| Custom delegated inherits declaration | Custom tool with `manager = "pacman"` | Plan built for the row | `RiskCommand` and privileges equal the manager's real self-update declaration (`sudo pacman -S --noconfirm pacman`, sudo) |
+| Custom delegated inherits declaration | Custom tool with `manager = "pacman"` | Plan built for the row | `RiskCommand` and privileges equal the manager's per-package declaration (`sudo pacman -S --noconfirm <pkg>`, sudo) |
 
 (Previously: `list() → ToolInfo` returned only name/version/source; `ToolInfo` had no `Manager` or `Kind` field, and no per-manager package-name field existed.)
 ### Requirement: Official Adapter Catalog
@@ -63,7 +63,7 @@ The `uv` adapter MUST be registered as an official tool adapter across Linux, ma
 | pacman | `sudo pacman -S --noconfirm pacman` | N/A | N/A |
 | winget | N/A | N/A | `winget upgrade winget` |
 | scoop | N/A | N/A | `scoop update scoop` |
-| nvm | `nvm install --lts` | `nvm install --lts` | `nvm install --lts` |
+| nvm | `nvm install --lts` | `nvm install --lts` | N/A |
 | npm | `npm update -g` | `npm update -g` | `npm update -g` |
 | pnpm | `pnpm update -g` | `pnpm update -g` | `pnpm update -g` |
 | bun | `bun upgrade` | `bun upgrade` | `bun upgrade` |
@@ -95,7 +95,7 @@ Every owned tool adapter (gh, docker, go) MUST declare, per platform, the packag
 |------|-------|-------|---------|
 | gh | `gh` | `gh` | `GitHub.cli` |
 | docker | `docker-ce` | `docker` | `Docker.Docker` |
-| go | `golang` | `golang` | `GoLang.Go` |
+| go | manual binary replace (or apt/pacman) | `golang` | `GoLang.Go` |
 
 | Scenario | GIVEN | WHEN | THEN |
 |----------|-------|------|------|

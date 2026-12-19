@@ -47,7 +47,7 @@ type CustomTool struct {
 	Command  string `toml:"command"`
 	CheckCmd string `toml:"check_cmd,omitempty"`
 	Trusted  bool   `toml:"trusted"`
-	// Manager is an optional owning manager ID (apt, brew, winget, scoop).
+	// Manager is an optional owning manager ID (apt, brew, pacman, winget, scoop).
 	// When declared and resolvable on the current platform, the custom tool
 	// groups and updates under that manager (spec Config Format / design
 	// Config). It is NOT written by `upp init` — an optional, user-declared
