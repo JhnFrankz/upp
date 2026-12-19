@@ -4,6 +4,7 @@ import (
 	"sort"
 	"sync"
 
+	"github.com/JhnFrankz/upp/internal/catalog"
 	"github.com/JhnFrankz/upp/internal/config"
 	"github.com/JhnFrankz/upp/internal/platform"
 )
@@ -119,6 +120,9 @@ func resolveAdaptersWithProvider(cfg *config.Config, osName string, provider Pro
 		sort.Strings(customIDs)
 
 		for _, id := range customIDs {
+			if catalog.IsOfficial(id) {
+				continue
+			}
 			custom := cfg.Custom[id]
 			if cfg.Tools != nil {
 				if toolCfg, exists := cfg.Tools[id]; exists && (!toolCfg.Enabled || !platform.SupportsPlatform(toolCfg.Platforms, osName)) {
