@@ -47,12 +47,17 @@ func BuildRoot() (*cobra.Command, *GlobalFlags) {
 			if d.errOut == nil {
 				d.errOut = cmd.ErrOrStderr()
 			}
+			if ctx := cmd.Context(); ctx != nil {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+			}
 			return runDashboard(gf, cmd.Root().Version, cmd.OutOrStdout(), d)
 		},
 	}
 
 	root.PersistentFlags().BoolVarP(&gf.Quiet, "quiet", "q", false, "reduce output to essential status only")
-	root.PersistentFlags().BoolVarP(&gf.Verbose, "verbose", "v", false, "enable verbose diagnostic output on failure")
+	root.PersistentFlags().BoolVarP(&gf.Verbose, "verbose", "v", false, "enable verbose output and diagnostic details")
 	root.PersistentFlags().BoolVar(&gf.CI, "ci", false, "non-interactive mode (exit non-zero on failure)")
 	root.PersistentFlags().StringVar(&gf.Only, "only", "", "process only these tools (comma-separated)")
 

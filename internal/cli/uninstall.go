@@ -38,6 +38,7 @@ type uninstallDeps struct {
 	remove      func(string) error
 	removeAll   func(string) error
 	stdin       io.Reader
+	errOut      io.Writer
 	isTTY       func() bool
 }
 
@@ -49,11 +50,18 @@ func NewUninstallCommand(gf *GlobalFlags) *cobra.Command {
 		Use:   "uninstall",
 		Short: "Uninstall upp and remove all binaries, configuration, and caches",
 		Long: "Completely uninstall upp by removing the active binary, historical backups, " +
-			"configuration directories (~/.config/upp), and cache directories (~/.cache/upp).\n" +
+			"config directory, and cache directory.\n" +
 			"Zero-Sudo policy: upp never escalates privileges. If an unwritable path is encountered, " +
 			"it performs best-effort deletion, emits remediation instructions, and exits with code 1.",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runUninstall(cmd.Context(), gf, flags, cmd.OutOrStdout(), cliDeps.uninstall)
+			d := cliDeps.uninstall
+			if d.stdin == nil {
+				d.stdin = cmd.InOrStdin()
+			}
+			if d.errOut == nil {
+				d.errOut = cmd.ErrOrStderr()
+			}
+			return runUninstall(cmd.Context(), gf, flags, cmd.OutOrStdout(), d)
 		},
 	}
 
@@ -112,8 +120,14 @@ func runUninstall(ctx context.Context, gf *GlobalFlags, flags UninstallFlags, ou
 		return fmt.Errorf("cannot locate upp binary: %w", err)
 	}
 
-	cfgDir, _ := deps.configDir()
-	cDir, _ := deps.cacheDir()
+	cfgDir, err := deps.configDir()
+	if err != nil {
+		return fmt.Errorf("cannot resolve config directory: %w", err)
+	}
+	cDir, err := deps.cacheDir()
+	if err != nil {
+		return fmt.Errorf("cannot resolve cache directory: %w", err)
+	}
 
 	if err := ctx.Err(); err != nil {
 		return err
@@ -207,8 +221,13 @@ func runUninstall(ctx context.Context, gf *GlobalFlags, flags UninstallFlags, ou
 	}
 
 	if len(errs) > 0 {
+		errOut := deps.errOut
+		if errOut == nil {
+			errOut = os.Stderr
+		}
+		errR := output.NewRenderer(errOut, gf.Quiet)
 		for _, e := range errs {
-			r.Warning(fmt.Sprintf("could not remove %s (%s): %v. Run manual command: %s",
+			errR.Warning(fmt.Sprintf("could not remove %s (%s): %v. Run manual command: %s",
 				e.Target.Type, e.Target.Path, e.Err, manualRemoveCommand(runtime.GOOS, e.Target)))
 		}
 		return errors.New("uninstall completed with warnings; some files could not be removed due to permissions")

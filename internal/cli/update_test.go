@@ -3018,11 +3018,22 @@ func TestRunUpdateSequential_ProgressUsesPlannedCount(t *testing.T) {
 		result: adapters.Result{Success: true, Before: "2.0.0", After: "2.1.0"},
 	}
 
-	var buf bytes.Buffer
-	r := output.NewRenderer(&buf, false)
+	var dryBuf bytes.Buffer
+	dryR := output.NewRenderer(&dryBuf, false)
 	all := []adapters.Adapter{current, upd1, upd2}
 	eng := engine.New(nil, platform.OSLinux, engine.WithAdapters(all))
-	sess := NewUpdateSession(context.Background(), &GlobalFlags{}, &UpdateFlags{DryRun: true}, r, eng, all, platform.OSLinux, nil, &buf)
+	drySess := NewUpdateSession(context.Background(), &GlobalFlags{}, &UpdateFlags{DryRun: true}, dryR, eng, all, platform.OSLinux, nil, &dryBuf)
+
+	if err := drySess.RunSequential(all); err != nil {
+		t.Fatalf("unexpected dry-run error: %v", err)
+	}
+	if strings.Contains(dryBuf.String(), "Updating") {
+		t.Errorf("dry-run must never print 'Updating', got:\n%s", dryBuf.String())
+	}
+
+	var buf bytes.Buffer
+	r := output.NewRenderer(&buf, false)
+	sess := NewUpdateSession(context.Background(), &GlobalFlags{}, &UpdateFlags{DryRun: false}, r, eng, all, platform.OSLinux, nil, &buf)
 
 	if err := sess.RunSequential(all); err != nil {
 		t.Fatalf("unexpected error: %v", err)

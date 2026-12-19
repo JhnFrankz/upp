@@ -37,6 +37,7 @@ type initDeps struct {
 	scanPrompt  func() string // test override; nil reads the answer from in
 	in          io.Reader
 	out         io.Writer
+	errOut      io.Writer
 }
 
 // readConfirmation reads one answer line from in. Input that ends before any
@@ -77,6 +78,9 @@ func NewInitCommand(gf *GlobalFlags) *cobra.Command {
 			}
 			if d.in == nil {
 				d.in = cmd.InOrStdin()
+			}
+			if d.errOut == nil {
+				d.errOut = cmd.ErrOrStderr()
 			}
 			return runInit(cmd.Context(), gf, d)
 		},
@@ -160,7 +164,11 @@ func runInit(ctx context.Context, gf *GlobalFlags, deps initDeps) error {
 	}
 
 	if len(detected) == 0 {
-		r.Warning("No supported tools detected.")
+		errOut := deps.errOut
+		if errOut == nil {
+			errOut = os.Stderr
+		}
+		output.NewRenderer(errOut, gf.Quiet).Warning("No supported tools detected.")
 	}
 
 	// First-run state comes from explicit file existence (D5) — never from

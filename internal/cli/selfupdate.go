@@ -1,14 +1,12 @@
 package cli
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -46,6 +44,9 @@ func NewSelfUpdateCommand(gf *GlobalFlags) *cobra.Command {
 			d := cliDeps.selfUpdate
 			if d.out == nil {
 				d.out = cmd.OutOrStdout()
+			}
+			if d.stdin == nil {
+				d.stdin = cmd.InOrStdin()
 			}
 			return runSelfUpdate(cmd.Context(), gf, cmd.Root().Version, d)
 		},
@@ -96,7 +97,7 @@ func runSelfUpdate(ctx context.Context, gf *GlobalFlags, version string, deps se
 	// --ci denies always, before any work: never auto-proceed, never
 	// hang, no network (spec Confirmation Gate + flag semantics).
 	if gf.CI {
-		return fmt.Errorf("self-update denied in --ci mode; run upp self-update interactively to confirm: %w", selfupdate.ErrDeniedCI)
+		return fmt.Errorf("%w; run upp self-update interactively to confirm", selfupdate.ErrDeniedCI)
 	}
 
 	current, err := selfupdate.Parse(version)
@@ -140,7 +141,7 @@ func runSelfUpdate(ctx context.Context, gf *GlobalFlags, version string, deps se
 	case errors.Is(err, selfupdate.ErrUnsupportedPlatform):
 		// Windows (and any other unmapped platform): clear
 		// not-supported-yet refusal, nothing modified (spec R7).
-		return fmt.Errorf("self-update is not supported on this platform yet: %w", err)
+		return err
 	case err != nil:
 		// Network failures, checksum mismatches, etc.: propagate with
 		// their clear package error (spec R2/R4).
@@ -161,10 +162,11 @@ func runSelfUpdate(ctx context.Context, gf *GlobalFlags, version string, deps se
 	// Confirmation gate (design D8): TTY only. Non-TTY stdin never
 	// hangs, never auto-proceeds, never silently skips.
 	if !deps.isTTY() {
-		return fmt.Errorf("self-update requires an interactive terminal; run upp self-update in a terminal: %w", selfupdate.ErrNotTTY)
+		return fmt.Errorf("%w; run upp self-update in a terminal", selfupdate.ErrNotTTY)
 	}
 
 	if !confirmReplace(r, deps.stdin, formatVersion(current), rel.Tag, target) {
+		_, _ = fmt.Fprintln(out, "Self-update canceled — no changes made.")
 		return nil // declined: nothing modified, exit 0 (spec R7)
 	}
 
@@ -191,14 +193,8 @@ func confirmReplace(r output.SelfUpdatePresenter, stdin io.Reader, current, late
 	if reader == nil {
 		reader = os.Stdin
 	}
-	scanner := bufio.NewScanner(reader)
-	if scanner.Scan() {
-		switch strings.ToLower(strings.TrimSpace(scanner.Text())) {
-		case "y", "yes":
-			return true
-		}
-	}
-	return false
+	confirmed, err := confirmYesNo(reader)
+	return err == nil && confirmed
 }
 
 // stdinIsTTY reports whether stdin is an interactive terminal.
