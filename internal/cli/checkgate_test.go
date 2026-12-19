@@ -319,13 +319,15 @@ func TestAuthorizeChecks_PrivilegesComeFromCheckCommand(t *testing.T) {
 	)
 	tests := []struct {
 		name       string
+		ci         bool
 		check      string
 		updatePriv []string
 		wantRan    bool
 		wantErr    bool
 	}{
-		{name: "sudo only on update does not escalate a non-sudo check", check: mediumCheck, updatePriv: []string{"sudo"}, wantRan: true},
-		{name: "sudo on the check still escalates under --ci", check: sudoCheck, updatePriv: nil, wantErr: true},
+		{name: "sudo only on update does not escalate a non-sudo check interactively", ci: false, check: mediumCheck, updatePriv: []string{"sudo"}, wantRan: true},
+		{name: "medium custom trusted check still fails closed under --ci", ci: true, check: mediumCheck, updatePriv: []string{"sudo"}, wantErr: true},
+		{name: "sudo on the check still escalates under --ci", ci: true, check: sudoCheck, updatePriv: nil, wantErr: true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -339,7 +341,7 @@ func TestAuthorizeChecks_PrivilegesComeFromCheckCommand(t *testing.T) {
 				Privileges:   tc.updatePriv,
 			}}
 			r := output.NewRenderer(io.Discard, false)
-			kept, err := authorizeChecks(&GlobalFlags{CI: true}, []adapters.Adapter{spy}, r, strings.NewReader(""), io.Discard)
+			kept, err := authorizeChecks(&GlobalFlags{CI: tc.ci}, []adapters.Adapter{spy}, r, strings.NewReader(""), io.Discard)
 			if tc.wantErr {
 				if err == nil {
 					t.Fatal("expected --ci error for a privileged check command")

@@ -97,8 +97,8 @@ The system MUST classify command risk levels (`RiskLow`, `RiskMedium`, `RiskHigh
 
 - Single-token privilege escalators and elevation verbs (`sudo`, `doas`, `pkexec`, `su`, `runas`, `admin`/`administrator`) MUST be evaluated using case-insensitive word-boundary matching (`\b`). Benign identifiers containing these substrings (e.g. `pseudocode`, `consudo`, `sysadmin`, `pkexecution`, `prunas`, `supertool`) MUST NOT trigger privilege detection.
 - High-risk single-token command keywords (`eval`, `sudo`, `doas`, `pkexec`, `runas`) MUST use case-insensitive word-boundary matching (`\b`), preventing benign command names (e.g. `evaluate-benchmark`, `pseudocode-linter`) from being classified as `RiskHigh`.
-- Command chaining and subshell execution vectors MUST elevate command risk to at least `RiskMedium`. Chaining detection MUST recognize sequential/conditional operators (`&&`, `||`, `;`), generic shell pipelines (`|`, `|&`), and command substitution vectors (`$(...)` and subshells enclosed with paired backticks `` `...` ``).
-- Multi-word phrases (`rm -rf`, `rm -r /`, `curl -fsSL`, `rm -rf /`) and pipe-to-shell patterns (`| sh`, `| bash`, `| python`, etc., including execution targets like `| xargs`) remain classified as `RiskHigh`. Pipe-to-shell detection MUST ignore logical OR operators (`||`) to prevent conditional shell executions from falsely escalating to `RiskHigh`.
+- Command chaining and subshell execution vectors MUST elevate command risk to at least `RiskMedium`. Chaining detection MUST recognize sequential/conditional operators (`&&`, `||`, `;`), generic shell pipelines (`|`, `|&`), command substitution vectors (`$(...)` and subshells enclosed with paired backticks `` `...` ``), and file output redirections (`>` / `>>`, excluding fd duplications such as `2>&1`/`>&-` and `/dev/null` sinks).
+- Multi-word phrases (`rm -rf`, `rm -r /`, `curl -fsSL`, `rm -rf /`), destructive `rm` flag permutations (`rm -fr`, `rm -r -f`, `rm --recursive --force`, `rm -R /`), and pipe-to-shell patterns (`| sh`, `| bash`, `| python`, etc., including execution targets like `| xargs`) remain classified as `RiskHigh`. Pipe-to-shell detection MUST ignore logical OR operators (`||`) to prevent conditional shell executions from falsely escalating to `RiskHigh`.
 
 | Scenario | GIVEN | WHEN | THEN |
 |----------|-------|------|------|
@@ -115,7 +115,7 @@ The system MUST classify command risk levels (`RiskLow`, `RiskMedium`, `RiskHigh
 
 ### Requirement: Official Command Versus Custom Command Under `--ci`
 
-Interactive confirmation MUST classify every row by the real risk of the command it will execute, whatever the row's origin or trust: any command above RiskLow MUST prompt before running.
+Interactive confirmation MUST classify every row by the real risk of the command it will execute: any `RiskHigh` command (regardless of origin or trust) and any untrusted or official `RiskMedium` command MUST prompt before running. For custom `RiskMedium` commands marked `trusted = true`, interactive mode displays the command info without prompting (see Config Trust Override); `trusted = true` never waives `RiskHigh` or `--ci`.
 
 `--ci` cannot prompt, so it MUST distinguish by who ships the command:
 

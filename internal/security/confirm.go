@@ -52,11 +52,11 @@ type ConfirmConfig struct {
 // error is required; trust only refines behavior within a tier and never
 // bypasses the risk matrix.
 //
-// Decision matrix (from design.md D4):
+// Decision matrix (from design.md D4 / security-model spec):
 //
-//	Official tools: auto-proceed (no prompts)
-//	CI: Low → Auto (any trust); Medium → Auto (trusted) / Error (untrusted);
-//	    High → Error (trust does not waive it)
+//	Official tools: auto-proceed (unless EnforceRisk=true in interactive mode)
+//	CI: Low → Auto (any trust); Medium/High → Error (custom, even when trusted);
+//	    Official → Auto (EnforceRisk=false)
 //	Interactive: High → prompt (any trust); Medium → info (trusted) / prompt
 //	    (untrusted); Low → info
 func ConfirmAction(cfg ConfirmConfig) ConfirmDecision {
@@ -85,11 +85,8 @@ func ConfirmAction(cfg ConfirmConfig) ConfirmDecision {
 		return ConfirmProceed
 
 	case RiskMedium:
-		// CI: trusted auto-proceeds, untrusted errors.
+		// CI: fail closed for all custom commands above RiskLow, even when trusted.
 		if cfg.CI {
-			if cfg.TrustLevel == TrustCustomTrusted {
-				return ConfirmAuto
-			}
 			return ConfirmError
 		}
 		// Interactive: trusted shows info, untrusted prompts.
@@ -186,6 +183,11 @@ func readPromptLine(reader io.Reader, maxBytes int) string {
 	}
 	line, err := lastPromptBuf.ReadSlice('\n')
 	if errors.Is(err, bufio.ErrBufferFull) {
+		// Drain the rest of the overlong line so trailing bytes do not
+		// contaminate the next confirmation prompt.
+		for errors.Is(err, bufio.ErrBufferFull) {
+			_, err = lastPromptBuf.ReadSlice('\n')
+		}
 		return ""
 	}
 	return string(line)

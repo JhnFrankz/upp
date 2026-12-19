@@ -286,20 +286,26 @@ func TestConfirmAction_CustomUntrusted_CI_AllRisks(t *testing.T) {
 }
 
 func TestConfirmAction_CustomTrusted_CI_RiskBelowHigh(t *testing.T) {
-	// Trusted custom tools should auto-proceed in CI if risk < High
-	riskLevels := []RiskLevel{RiskLow, RiskMedium}
+	// Trusted custom tools auto-proceed in CI only for RiskLow; RiskMedium fails closed.
+	tests := []struct {
+		risk RiskLevel
+		want ConfirmDecision
+	}{
+		{RiskLow, ConfirmAuto},
+		{RiskMedium, ConfirmError},
+	}
 
-	for _, risk := range riskLevels {
+	for _, tt := range tests {
 		cfg := ConfirmConfig{
 			ToolName:   "mytool",
 			TrustLevel: TrustCustomTrusted,
-			RiskLevel:  risk,
+			RiskLevel:  tt.risk,
 			Command:    "mytool --update",
 			CI:         true,
 		}
 		got := ConfirmAction(cfg)
-		if got != ConfirmAuto {
-			t.Errorf("trusted custom tool in CI with risk %v should auto-proceed, got %v", risk, got)
+		if got != tt.want {
+			t.Errorf("trusted custom tool in CI with risk %v = %v, want %v", tt.risk, got, tt.want)
 		}
 	}
 }
@@ -542,9 +548,9 @@ func TestConfirmAction_DecisionMatrix(t *testing.T) {
 		{"untrusted CI medium", TrustCustomUntrusted, RiskMedium, true, "", ConfirmError},
 		{"untrusted CI high", TrustCustomUntrusted, RiskHigh, true, "", ConfirmError},
 
-		// Custom trusted, CI: auto if risk < high, error if high
+		// Custom trusted, CI: auto if risk == low; error if medium or high
 		{"trusted CI low", TrustCustomTrusted, RiskLow, true, "", ConfirmAuto},
-		{"trusted CI medium", TrustCustomTrusted, RiskMedium, true, "", ConfirmAuto},
+		{"trusted CI medium", TrustCustomTrusted, RiskMedium, true, "", ConfirmError},
 		{"trusted CI high", TrustCustomTrusted, RiskHigh, true, "", ConfirmError},
 
 		// Custom untrusted, interactive: prompt if risk >= medium
@@ -629,9 +635,9 @@ func TestConfirmAction_EnforceRiskFalse_DefaultMatrix(t *testing.T) {
 		{"untrusted CI medium", TrustCustomUntrusted, RiskMedium, true, "", ConfirmError},
 		{"untrusted CI high", TrustCustomUntrusted, RiskHigh, true, "", ConfirmError},
 
-		// Custom trusted, CI: auto if risk < high, error if high.
+		// Custom trusted, CI: auto if risk == low; error if medium or high.
 		{"trusted CI low", TrustCustomTrusted, RiskLow, true, "", ConfirmAuto},
-		{"trusted CI medium", TrustCustomTrusted, RiskMedium, true, "", ConfirmAuto},
+		{"trusted CI medium", TrustCustomTrusted, RiskMedium, true, "", ConfirmError},
 		{"trusted CI high", TrustCustomTrusted, RiskHigh, true, "", ConfirmError},
 
 		// Custom untrusted, interactive: prompt if risk >= medium.
