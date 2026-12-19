@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"github.com/JhnFrankz/upp/internal/adapters"
 	"github.com/JhnFrankz/upp/internal/security"
 )
 
@@ -49,7 +48,6 @@ type CheckOutcome struct {
 	UpdateAvailable bool
 	Err             error
 	Stderr          string
-	RawUpdateInfo   adapters.UpdateInfo
 }
 
 // CheckProgress represents a progress event emitted during concurrent checking.
@@ -62,7 +60,6 @@ type CheckProgress struct {
 // Filter specifies filtering criteria for tool discovery and planning.
 type Filter struct {
 	Only []string
-	All  bool
 }
 
 // PlannedUpdate represents an individual pending update action.
@@ -71,7 +68,6 @@ type PlannedUpdate struct {
 	ToolName       string
 	ManagerID      string
 	PackageName    string
-	UpdatePolicy   adapters.UpdatePolicy
 	CurrentVersion string
 	LatestVersion  string
 	RiskCommand    string

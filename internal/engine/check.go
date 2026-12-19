@@ -42,11 +42,10 @@ func safeCheck(ctx context.Context, a adapters.Adapter) (oc CheckOutcome) {
 				toolID = toolName
 			}
 			oc = CheckOutcome{
-				ToolID:        toolID,
-				ToolName:      toolName,
-				Status:        StatusFailed,
-				Err:           fmt.Errorf("panic during check: %v", rec),
-				RawUpdateInfo: adapters.UpdateInfo{},
+				ToolID:   toolID,
+				ToolName: toolName,
+				Status:   StatusFailed,
+				Err:      fmt.Errorf("panic during check: %v", rec),
 			}
 		}
 	}()
@@ -98,7 +97,6 @@ func safeCheck(ctx context.Context, a adapters.Adapter) (oc CheckOutcome) {
 			CurrentVersion:  updateInfo.CurrentVersion,
 			LatestVersion:   updateInfo.LatestVersion,
 			UpdateAvailable: true,
-			RawUpdateInfo:   updateInfo,
 		}
 	}
 
@@ -109,7 +107,6 @@ func safeCheck(ctx context.Context, a adapters.Adapter) (oc CheckOutcome) {
 		CurrentVersion:  updateInfo.CurrentVersion,
 		LatestVersion:   updateInfo.LatestVersion,
 		UpdateAvailable: false,
-		RawUpdateInfo:   updateInfo,
 	}
 }
 

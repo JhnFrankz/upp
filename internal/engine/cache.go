@@ -152,11 +152,6 @@ func (e cachedOutcome) toCheckOutcome() CheckOutcome {
 		CurrentVersion:  e.CurrentVersion,
 		LatestVersion:   e.LatestVersion,
 		UpdateAvailable: e.UpdateAvailable,
-		RawUpdateInfo: adapters.UpdateInfo{
-			CurrentVersion:  e.CurrentVersion,
-			LatestVersion:   e.LatestVersion,
-			UpdateAvailable: e.UpdateAvailable,
-		},
 	}
 }
 

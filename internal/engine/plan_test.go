@@ -483,9 +483,6 @@ func TestPlan_PlannedUpdateFields(t *testing.T) {
 		if pu.PackageName != "" {
 			t.Errorf("PackageName = %q, want empty", pu.PackageName)
 		}
-		if pu.UpdatePolicy != adapters.PolicyGated {
-			t.Errorf("UpdatePolicy = %v, want PolicyGated", pu.UpdatePolicy)
-		}
 		if pu.CurrentVersion != "1.0.0" {
 			t.Errorf("CurrentVersion = %q, want 1.0.0", pu.CurrentVersion)
 		}
@@ -542,9 +539,6 @@ func TestPlan_PlannedUpdateFields(t *testing.T) {
 		}
 		if pu.PackageName != wantPkgName {
 			t.Errorf("PackageName = %q, want %s", pu.PackageName, wantPkgName)
-		}
-		if pu.UpdatePolicy != adapters.PolicyGated {
-			t.Errorf("UpdatePolicy = %v, want PolicyGated", pu.UpdatePolicy)
 		}
 		if pu.CurrentVersion != "2.40.0" {
 			t.Errorf("CurrentVersion = %q, want 2.40.0", pu.CurrentVersion)
@@ -799,8 +793,8 @@ func TestPlan_FilterAll(t *testing.T) {
 		},
 	}
 
-	t.Run("without All=true gated tool with UpdateAvailable=false is Current", func(t *testing.T) {
-		plan, err := eng.Plan(outcomes, Filter{All: false})
+	t.Run("gated tool with UpdateAvailable=false is Current", func(t *testing.T) {
+		plan, err := eng.Plan(outcomes, Filter{})
 		if err != nil {
 			t.Fatalf("Plan error: %v", err)
 		}
@@ -815,26 +809,6 @@ func TestPlan_FilterAll(t *testing.T) {
 		}
 		if len(plan.Failed) != 1 {
 			t.Errorf("plan.Failed = %v, want 1", plan.Failed)
-		}
-	})
-
-	t.Run("with All=true gated tool is treated as pending update", func(t *testing.T) {
-		plan, err := eng.Plan(outcomes, Filter{All: true})
-		if err != nil {
-			t.Fatalf("Plan error: %v", err)
-		}
-		if len(plan.Updates) != 1 || plan.Updates[0].ToolID != "gated-tool" {
-			t.Errorf("plan.Updates = %v, want 1 item (gated-tool)", plan.Updates)
-		}
-		if len(plan.Current) != 0 {
-			t.Errorf("plan.Current = %v, want 0", plan.Current)
-		}
-		// Failed and skipped tools must still be segregated and never in Updates
-		if len(plan.Skipped) != 1 || plan.Skipped[0].ToolID != "skipped-tool" {
-			t.Errorf("plan.Skipped = %v, want 1 item (skipped-tool)", plan.Skipped)
-		}
-		if len(plan.Failed) != 1 || plan.Failed[0].ToolID != "failed-tool" {
-			t.Errorf("plan.Failed = %v, want 1 item (failed-tool)", plan.Failed)
 		}
 	})
 }
@@ -1398,9 +1372,6 @@ func TestPlan_GoLinuxOwnership(t *testing.T) {
 	}
 	if up.PackageName != "golang-go" {
 		t.Errorf("PackageName = %q, want \"golang-go\"", up.PackageName)
-	}
-	if up.UpdatePolicy != adapters.PolicyGated {
-		t.Errorf("UpdatePolicy = %v, want PolicyGated", up.UpdatePolicy)
 	}
 	if up.RiskCommand != "sudo apt install -y --only-upgrade golang-go" {
 		t.Errorf("RiskCommand = %q, want \"sudo apt install -y --only-upgrade golang-go\"", up.RiskCommand)

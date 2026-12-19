@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/JhnFrankz/upp/internal/adapters"
+	"github.com/JhnFrankz/upp/internal/catalog"
 	"github.com/JhnFrankz/upp/internal/platform"
 	"github.com/JhnFrankz/upp/internal/security"
 )
@@ -437,7 +438,7 @@ func TestToolNamesForPlatform(t *testing.T) {
 	platforms := []string{platform.OSLinux, platform.OSMacOS, platform.OSWindows}
 	for _, p := range platforms {
 		t.Run(p, func(t *testing.T) {
-			names := ToolNamesForPlatform(p)
+			names := catalog.ToolNamesForPlatform(p)
 			adapters := AdaptersForPlatform(p)
 			if len(names) != len(adapters) {
 				t.Fatalf("ToolNamesForPlatform(%q) returned %d tools, want %d", p, len(names), len(adapters))
@@ -451,7 +452,7 @@ func TestToolNamesForPlatform(t *testing.T) {
 	}
 
 	t.Run("unknown platform", func(t *testing.T) {
-		if got := ToolNamesForPlatform("freebsd"); got != nil {
+		if got := catalog.ToolNamesForPlatform("freebsd"); got != nil {
 			t.Errorf("ToolNamesForPlatform(freebsd) = %v, want nil", got)
 		}
 	})
