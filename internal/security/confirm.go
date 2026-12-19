@@ -39,10 +39,9 @@ type ConfirmConfig struct {
 	Writer     io.Writer // injectable for testing (defaults to os.Stdout)
 	// EnforceRisk bypasses the TrustOfficial → ConfirmAuto short-circuit so
 	// the REAL command risk decides (design D4). Default false keeps every
-	// existing decision byte-identical. The CLI sets it true from a non-empty
-	// plan ManagerID: an owned tool's package command may be sudo-heavy (apt),
-	// and a manager self-row whose Info() declares privileges (pacman) runs a
-	// sudo command — so High→prompt/CI-error even for TrustOfficial rows.
+	// existing decision byte-identical. The CLI sets it based on real command
+	// risk and mode (enforceRiskFor): interactive runs prompt for any command
+	// above RiskLow, while --ci auto-proceeds for TrustOfficial rows.
 	EnforceRisk bool
 }
 

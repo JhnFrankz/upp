@@ -41,6 +41,40 @@ type Adapter interface {
 	Info() ToolInfo
 }
 
+// UnwrapAdapter unwraps wrapper adapters implementing Unwrap() Adapter.
+func UnwrapAdapter(a Adapter) Adapter {
+	for a != nil {
+		u, ok := a.(interface{ Unwrap() Adapter })
+		if !ok {
+			return a
+		}
+		next := u.Unwrap()
+		if next == nil || next == a {
+			return a
+		}
+		a = next
+	}
+	return nil
+}
+
+// NeedsCustomCheckConsent reports whether a carries a custom shell check
+// command that requires consent before running. Official adapters and custom
+// adapters that delegate checks to a manager PackageChecker never need consent.
+func NeedsCustomCheckConsent(a Adapter) bool {
+	inner := UnwrapAdapter(a)
+	if inner == nil {
+		return false
+	}
+	c, ok := inner.(interface{ IsCustom() bool })
+	if !ok || !c.IsCustom() {
+		return false
+	}
+	if mc, ok := inner.(interface{ HasManagerChecker() bool }); ok && mc.HasManagerChecker() {
+		return false
+	}
+	return security.CheckNeedsConsent(inner.Info().CheckCommand)
+}
+
 // PackageChecker is implemented by manager adapters (apt/brew/winget) that can
 // report whether a specific owned package has an update. It answers the
 // package-system availability question (`apt-cache policy <pkg>`,

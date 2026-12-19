@@ -233,35 +233,26 @@ func (s *UpdateSession) RunInteractive(filteredAdapters []adapters.Adapter) erro
 	}
 	adapterMap := adapterByID(filteredAdapters)
 
-	presentManagers := make(map[string]bool)
-	for _, t := range grouped {
-		if t.Info().Kind == adapters.KindManager {
-			presentManagers[t.Name()] = true
-			if id := t.Info().ID; id != "" {
-				presentManagers[id] = true
-			}
-		}
-	}
-
+	toolGroups := engine.GroupByOwner(grouped, s.OSName, s.allAdaptersArg()...)
 	ownedGroupByID := make(map[string]string, len(plan.Updates))
 	pendingOwnedByGroup := make(map[string]bool)
-	for _, u := range plan.Updates {
-		a, ok := adapterMap[u.ToolID]
-		if !ok || a.Info().Kind == adapters.KindManager {
+	for _, g := range toolGroups {
+		if g.Manager == nil {
 			continue
 		}
-		var group string
-		if u.ManagerID != "" && presentManagers[u.ManagerID] {
-			if mgr, ok := adapterMap[u.ManagerID]; ok {
-				group = mgr.Info().Name
+		group := g.Manager.Info().Name
+		for _, m := range g.Adapters {
+			if m.Info().Kind == adapters.KindManager {
+				continue
 			}
-		}
-		if group == "" {
-			group = engine.OwnerGroupLabelWithManagers(a, s.OSName, presentManagers, s.allAdaptersArg()...)
-		}
-		if group != "" {
-			ownedGroupByID[u.ToolID] = group
-			pendingOwnedByGroup[group] = true
+			id := m.Info().ID
+			if id == "" {
+				id = m.Name()
+			}
+			if _, pending := planByID[id]; pending {
+				ownedGroupByID[id] = group
+				pendingOwnedByGroup[group] = true
+			}
 		}
 	}
 

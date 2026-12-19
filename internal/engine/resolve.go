@@ -134,6 +134,21 @@ func lookupOSMap(m map[string]string, osName, canonOS string) string {
 	return ""
 }
 
+// AdapterByID looks up an adapter by ID or Name in the provided allAdapters
+// slice. When an explicit allAdapters slice is provided, it does not fall back
+// to the official registry, preventing resurrecting managers disabled in config.
+func AdapterByID(id string, allAdapters ...[]adapters.Adapter) adapters.Adapter {
+	if len(allAdapters) > 0 && allAdapters[0] != nil {
+		for _, a := range allAdapters[0] {
+			if a != nil && (a.Info().ID == id || a.Name() == id) {
+				return a
+			}
+		}
+		return nil
+	}
+	return adapters.AdapterByName(id)
+}
+
 // adapterByName finds an adapter by Name or ID in the provided adapter list.
 func adapterByName(adapterList []adapters.Adapter, name string) adapters.Adapter {
 	for _, a := range adapterList {

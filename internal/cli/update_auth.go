@@ -51,35 +51,15 @@ func (s *UpdateSession) AuthorizeChecks(adapterList []adapters.Adapter) ([]adapt
 func authorizeChecks(gf *GlobalFlags, adapterList []adapters.Adapter, r output.LogPresenter, in io.Reader, out io.Writer) ([]adapters.Adapter, error) {
 	authorized := make([]adapters.Adapter, 0, len(adapterList))
 	for _, a := range adapterList {
-		inner := a
-		if u, ok := a.(interface{ Unwrap() adapters.Adapter }); ok {
-			inner = u.Unwrap()
-		}
-
-		// Official adapters never declare arbitrary custom check commands.
-		// Only custom adapters can carry a shell check command requiring user consent.
-		if _, isCustom := inner.(*adapters.CustomAdapter); !isCustom {
-			if custom, ok := inner.(interface{ IsCustom() bool }); !ok || !custom.IsCustom() {
-				authorized = append(authorized, a)
-				continue
-			}
-		}
-
-		// If a custom adapter's manager implements PackageChecker, Check()
-		// delegates directly to the manager's CheckPackage without running
-		// the custom tool's checkCmd shell command. Consent is not needed.
-		if ca, ok := inner.(*adapters.CustomAdapter); ok {
-			if ca.ManagerChecker() != nil {
-				authorized = append(authorized, a)
-				continue
-			}
-		}
-
-		info := a.Info()
-		if !security.CheckNeedsConsent(info.CheckCommand) {
+		// Official adapters never declare arbitrary custom check commands, and
+		// custom adapters delegating to a manager PackageChecker never execute
+		// their check_cmd shell command.
+		if !adapters.NeedsCustomCheckConsent(a) {
 			authorized = append(authorized, a)
 			continue
 		}
+
+		info := a.Info()
 
 		decision := security.ConfirmAction(security.ConfirmConfig{
 			ToolName:   info.Name,

@@ -90,6 +90,10 @@ func (c *CustomAdapter) Name() string { return c.id }
 // IsCustom reports that this adapter is a user-defined custom adapter.
 func (c *CustomAdapter) IsCustom() bool { return true }
 
+// HasManagerChecker reports whether this custom adapter delegates checks to a
+// manager implementing PackageChecker instead of running its check_cmd shell.
+func (c *CustomAdapter) HasManagerChecker() bool { return c.ManagerChecker() != nil }
+
 // Detect returns true if the base command exists on PATH.
 func (c *CustomAdapter) Detect() bool {
 	base := extractBaseCommand(c.command)

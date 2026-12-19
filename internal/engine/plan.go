@@ -225,15 +225,9 @@ func resolveRiskDetails(
 			riskCmd = standaloneRiskCommand(command, toolName)
 		}
 	case kind == adapters.KindManager:
-		// Manager self-row: the manager's real self-update command
-		// (design D3). Mark the row manager-scoped iff the manager
-		// declares privileges, so the gate's EnforceRisk path applies to
-		// privileged managers (pacman) only — apt/brew/winget keep their
-		// byte-identical auto-proceed decision (design D4).
+		// Manager self-row: the manager's real self-update command (design D3).
+		// Confirmation risk is evaluated directly from RiskCommand in enforceRiskFor.
 		riskCmd = selfCommand
-		if len(resolvedPrivileges) > 0 {
-			managerID = toolID
-		}
 	default:
 		// Standalone row: the declared command, or the "<name> update"
 		// fallback (unchanged).
