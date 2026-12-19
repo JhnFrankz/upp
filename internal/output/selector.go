@@ -61,48 +61,88 @@ type readByteMsg struct {
 	err error
 }
 
-// bytePump reads bytes from r on one persistent goroutine so RunContext can
-// wait on ctx.Done() and short escape-sequence timeouts without spawning a
-// goroutine per keystroke. A Read blocked when ctx cancels is abandoned until
-// the process exits or r unblocks.
+// bytePump reads bytes from r on one persistent goroutine, strictly one byte
+// per demand request from next or nextTimeout. Because it never loops into a
+// second r.Read after delivering a byte, returning from RunContext on Enter or
+// cancel leaves no lingering Read racing subsequent stdin prompts.
 type bytePump struct {
-	ch   chan readByteMsg
-	stop chan struct{}
+	req      chan struct{}
+	ch       chan readByteMsg
+	stop     chan struct{}
+	done     chan struct{}
+	inFlight bool
 }
 
 func newBytePump(r io.Reader) *bytePump {
 	p := &bytePump{
-		ch:   make(chan readByteMsg, 64),
+		req:  make(chan struct{}),
+		ch:   make(chan readByteMsg, 1),
 		stop: make(chan struct{}),
+		done: make(chan struct{}),
 	}
 	go func() {
-		var buf [64]byte
+		defer close(p.done)
+		var pendingErr error
+		var buf [1]byte
 		for {
-			n, err := r.Read(buf[:])
-			for i := 0; i < n; i++ {
-				select {
-				case p.ch <- readByteMsg{b: buf[i]}:
-				case <-p.stop:
-					return
-				}
+			select {
+			case <-p.req:
+			case <-p.stop:
+				return
 			}
-			if err != nil {
+			if pendingErr != nil {
 				select {
-				case p.ch <- readByteMsg{err: err}:
+				case p.ch <- readByteMsg{err: pendingErr}:
 				case <-p.stop:
 				}
 				return
+			}
+			for {
+				n, err := r.Read(buf[:])
+				if n == 1 {
+					if err != nil {
+						pendingErr = err
+					}
+					select {
+					case p.ch <- readByteMsg{b: buf[0]}:
+					case <-p.stop:
+						return
+					}
+					break
+				}
+				if err != nil {
+					select {
+					case p.ch <- readByteMsg{err: err}:
+					case <-p.stop:
+					}
+					return
+				}
 			}
 		}
 	}()
 	return p
 }
 
-func (p *bytePump) close() { close(p.stop) }
+func (p *bytePump) ensureRequest() {
+	if p.inFlight {
+		return
+	}
+	p.req <- struct{}{}
+	p.inFlight = true
+}
+
+func (p *bytePump) close() {
+	close(p.stop)
+	if !p.inFlight {
+		<-p.done
+	}
+}
 
 func (p *bytePump) next(ctx context.Context) (byte, error) {
+	p.ensureRequest()
 	select {
 	case msg := <-p.ch:
+		p.inFlight = false
 		return msg.b, msg.err
 	case <-ctx.Done():
 		return 0, ctx.Err()
@@ -110,8 +150,10 @@ func (p *bytePump) next(ctx context.Context) (byte, error) {
 }
 
 func (p *bytePump) nextTimeout(ctx context.Context, d time.Duration) (byte, bool, error) {
+	p.ensureRequest()
 	select {
 	case msg := <-p.ch:
+		p.inFlight = false
 		return msg.b, true, msg.err
 	default:
 	}
@@ -119,6 +161,7 @@ func (p *bytePump) nextTimeout(ctx context.Context, d time.Duration) (byte, bool
 	defer timer.Stop()
 	select {
 	case msg := <-p.ch:
+		p.inFlight = false
 		return msg.b, true, msg.err
 	case <-timer.C:
 		return 0, false, nil

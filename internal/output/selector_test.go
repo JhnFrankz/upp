@@ -917,3 +917,96 @@ func TestSelector_ViewportBounding(t *testing.T) {
 		})
 	}
 }
+
+func TestSelector_DoesNotStealSubsequentStdinReads(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("os.Pipe() error: %v", err)
+	}
+	defer func() {
+		_ = w.Close()
+		_ = r.Close()
+	}()
+
+	oldMakeRaw, oldRestore := makeRawFn, restoreTerm
+	makeRawFn = func(int) (*term.State, error) { return &term.State{}, nil }
+	restoreTerm = func(int, *term.State) error { return nil }
+	defer func() { makeRawFn, restoreTerm = oldMakeRaw, oldRestore }()
+
+	if _, err := w.WriteString("\r"); err != nil {
+		t.Fatalf("write confirm: %v", err)
+	}
+
+	var out bytes.Buffer
+	res, err := NewCheckboxSelector(&out, r, []SelectOption{{ID: "brew", Label: "brew"}}).RunContext(context.Background())
+	if err != nil {
+		t.Fatalf("RunContext() error: %v", err)
+	}
+	if res.Canceled || !slices.Equal(res.Selected, []string{"brew"}) {
+		t.Fatalf("got (selected=%v, canceled=%v), want ([brew], false)", res.Selected, res.Canceled)
+	}
+
+	// Write a follow-up confirmation response after RunContext has returned.
+	// With an eager bytePump, the orphaned goroutine steals "y\n" and blocks/fails.
+	if _, err := w.WriteString("y\n"); err != nil {
+		t.Fatalf("write follow-up: %v", err)
+	}
+
+	gotCh := make(chan string, 1)
+	errCh := make(chan error, 1)
+	go func() {
+		var buf [16]byte
+		n, readErr := r.Read(buf[:])
+		if readErr != nil {
+			errCh <- readErr
+			return
+		}
+		gotCh <- string(buf[:n])
+	}()
+
+	select {
+	case got := <-gotCh:
+		if got != "y\n" {
+			t.Errorf("follow-up read = %q, want %q", got, "y\n")
+		}
+	case readErr := <-errCh:
+		t.Fatalf("follow-up read error: %v", readErr)
+	case <-time.After(time.Second):
+		t.Fatalf("timed out waiting for follow-up read; selector bytePump stole stdin")
+	}
+}
+
+func TestSelector_DoesNotOverReadPreBufferedInput(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("os.Pipe() error: %v", err)
+	}
+	defer func() { _ = r.Close() }()
+
+	oldMakeRaw, oldRestore := makeRawFn, restoreTerm
+	makeRawFn = func(int) (*term.State, error) { return &term.State{}, nil }
+	restoreTerm = func(int, *term.State) error { return nil }
+	defer func() { makeRawFn, restoreTerm = oldMakeRaw, oldRestore }()
+
+	if _, err := w.WriteString("\ry\n"); err != nil {
+		t.Fatalf("write input: %v", err)
+	}
+	_ = w.Close()
+
+	var out bytes.Buffer
+	res, err := NewCheckboxSelector(&out, r, []SelectOption{{ID: "brew", Label: "brew"}}).RunContext(context.Background())
+	if err != nil {
+		t.Fatalf("RunContext() error: %v", err)
+	}
+	if res.Canceled || !slices.Equal(res.Selected, []string{"brew"}) {
+		t.Fatalf("got (selected=%v, canceled=%v), want ([brew], false)", res.Selected, res.Canceled)
+	}
+
+	rest, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatalf("io.ReadAll() error: %v", err)
+	}
+	if string(rest) != "y\n" {
+		t.Errorf("remaining bytes = %q, want %q", string(rest), "y\n")
+	}
+}
