@@ -22,9 +22,29 @@ var (
 	cachedPathEnv  string
 	cachedPathDirs []string
 
-	unixExts    = []string{""}
-	windowsExts = []string{".exe", ".cmd", ".bat", ""}
+	unixExts = []string{""}
 )
+
+func windowsPathExts(name string) []string {
+	var exts []string
+	if filepath.Ext(name) != "" {
+		exts = append(exts, "")
+	}
+	raw := os.Getenv("PATHEXT")
+	if raw == "" {
+		raw = ".COM;.EXE;.BAT;.CMD"
+	}
+	seen := make(map[string]bool)
+	for _, part := range strings.Split(raw, ";") {
+		ext := strings.ToLower(strings.TrimSpace(part))
+		if ext == "" || !strings.HasPrefix(ext, ".") || seen[ext] {
+			continue
+		}
+		seen[ext] = true
+		exts = append(exts, ext)
+	}
+	return exts
+}
 
 func getPathDirs() []string {
 	pathEnv := os.Getenv("PATH")
@@ -72,7 +92,7 @@ func defaultFindAllPaths(name string) []string {
 
 	exts := unixExts
 	if runtimeGOOSFn() == "windows" {
-		exts = windowsExts
+		exts = windowsPathExts(name)
 	}
 
 	sep := string(filepath.Separator)
@@ -231,9 +251,20 @@ func checkToolPaths(results []CheckResult, deps DoctorDeps) []CheckResult {
 
 		paths := lookupToolPaths(deps, probeName)
 		if len(paths) == 0 && strings.ContainsAny(probeName, `/\`) {
-			if fi, err := os.Stat(probeName); err == nil && !fi.IsDir() {
-				if runtimeGOOSFn() == "windows" || (fi.Mode().Perm()&0o111) != 0 {
-					paths = []string{probeName}
+			candidates := []string{probeName}
+			if runtimeGOOSFn() == "windows" && filepath.Ext(probeName) == "" {
+				for _, ext := range windowsPathExts(probeName) {
+					if ext != "" {
+						candidates = append(candidates, probeName+ext)
+					}
+				}
+			}
+			for _, cand := range candidates {
+				if fi, err := os.Stat(cand); err == nil && !fi.IsDir() {
+					if runtimeGOOSFn() == "windows" || (fi.Mode().Perm()&0o111) != 0 {
+						paths = []string{cand}
+						break
+					}
 				}
 			}
 		}

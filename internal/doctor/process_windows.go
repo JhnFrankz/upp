@@ -30,12 +30,8 @@ func defaultProcessAlive(pid int) bool {
 }
 
 func probeDirWrite(dir string) error {
-	fi, err := os.Stat(dir)
-	if err != nil {
+	if _, err := os.Stat(dir); err != nil {
 		return err
-	}
-	if fi.Mode().Perm()&0o200 == 0 {
-		return os.ErrPermission
 	}
 	pathp, err := windows.UTF16PtrFromString(dir)
 	if err != nil {

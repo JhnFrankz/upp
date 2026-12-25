@@ -396,6 +396,16 @@ func TestExtractBaseCommand(t *testing.T) {
 			command: `"/opt/my app/bin/tool" --update`,
 			want:    "/opt/my app/bin/tool",
 		},
+		{
+			name:    "windows multi-token unquoted cmd /c gsudo",
+			command: "cmd /c gsudo mytool --update",
+			want:    "mytool",
+		},
+		{
+			name:    "windows multi-token unquoted powershell -Command gsudo",
+			command: "powershell -Command gsudo mytool --update",
+			want:    "mytool",
+		},
 	}
 
 	for _, tt := range tests {

@@ -79,7 +79,10 @@ func isTerminal(w io.Writer) bool {
 	if !ok {
 		return false
 	}
-	return term.IsTerminal(int(f.Fd()))
+	if !term.IsTerminal(int(f.Fd())) {
+		return false
+	}
+	return enableVirtualTerminal(f)
 }
 
 // --- Status indicators ---
