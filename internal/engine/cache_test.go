@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/JhnFrankz/upp/internal/adapters"
+	"github.com/JhnFrankz/upp/internal/config"
 	"github.com/JhnFrankz/upp/internal/platform"
 )
 
@@ -182,11 +183,15 @@ func TestCheckCache_CorruptFileFallsBack(t *testing.T) {
 func TestCheckCache_InvalidateBlocksStaleSaveAndConfigChangeInvalidates(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	cfgDir := filepath.Join(home, ".config", "upp")
-	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
+	cfgFile, err := config.ConfigPath()
+	if err != nil {
 		t.Fatal(err)
 	}
-	cfgFile := filepath.Join(cfgDir, "config.toml")
+	if err := os.MkdirAll(filepath.Dir(cfgFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(cfgFile, []byte("version = 1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
