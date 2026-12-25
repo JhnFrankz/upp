@@ -2,9 +2,45 @@ package engine
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/JhnFrankz/upp/internal/adapters"
 )
+
+// disabledManagerAdapter wraps an official delegated tool whose owning manager
+// is disabled (absent from the active session adapter list). It fails closed
+// instead of letting DelegatedCheck resurrect the disabled manager from the
+// global registry.
+type disabledManagerAdapter struct {
+	adapters.Adapter
+	managerID string
+}
+
+func (d *disabledManagerAdapter) Check(_ context.Context) (adapters.UpdateInfo, error) {
+	return adapters.UpdateInfo{}, disabledManagerError(d.managerID, d.Name())
+}
+
+func (d *disabledManagerAdapter) Unwrap() adapters.Adapter {
+	return d.Adapter
+}
+
+func isCustomAdapter(a adapters.Adapter) bool {
+	if a == nil {
+		return false
+	}
+	inner := adapters.UnwrapAdapter(a)
+	if _, ok := inner.(*adapters.CustomAdapter); ok {
+		return true
+	}
+	if c, ok := inner.(interface{ IsCustom() bool }); ok {
+		return c.IsCustom()
+	}
+	return false
+}
+
+func disabledManagerError(managerID, toolID string) error {
+	return fmt.Errorf("manager %q is disabled in configuration; disable %q or enable %q", managerID, toolID, managerID)
+}
 
 // ownedCheckerAdapter delegates Check to a PackageChecker for an owned tool.
 type ownedCheckerAdapter struct {
@@ -63,8 +99,13 @@ func PrepareCheckAdapters(adapterList []adapters.Adapter, osName string, allAdap
 			result[i] = a
 			continue
 		}
+		if _, ok := a.(*disabledManagerAdapter); ok {
+			result[i] = a
+			continue
+		}
 		info := a.Info()
-		if _, isCustom := a.(*adapters.CustomAdapter); !isCustom && len(info.Manager) == 0 {
+		isCustom := isCustomAdapter(a)
+		if !isCustom && len(info.Manager) == 0 {
 			result[i] = a
 			continue
 		}
@@ -76,7 +117,8 @@ func PrepareCheckAdapters(adapterList []adapters.Adapter, osName string, allAdap
 		} else {
 			owner = resolvingOwnerSlice(a, osName, nil)
 		}
-		if owner != nil && lookupOSMap(info.Manager, osName, canonOS) != "" {
+		declaredMgr := lookupOSMap(info.Manager, osName, canonOS)
+		if owner != nil && declaredMgr != "" {
 			if checker, ok := owner.(adapters.PackageChecker); ok {
 				if pkg := lookupOSMap(info.ManagerPackage, osName, canonOS); pkg != "" {
 					result[i] = &ownedCheckerAdapter{
@@ -87,6 +129,12 @@ func PrepareCheckAdapters(adapterList []adapters.Adapter, osName string, allAdap
 					continue
 				}
 			}
+		} else if list != nil && !isCustom && declaredMgr != "" && owner == nil {
+			result[i] = &disabledManagerAdapter{
+				Adapter:   a,
+				managerID: declaredMgr,
+			}
+			continue
 		}
 		result[i] = a
 	}

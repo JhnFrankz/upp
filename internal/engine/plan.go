@@ -38,7 +38,7 @@ func indexAdapter(idx adapterIndex, a adapters.Adapter, overwrite bool) {
 		setAdapterIndex(idx, id, a, overwrite)
 		idLower = strings.ToLower(id)
 		if idLower != id {
-			setAdapterIndex(idx, idLower, a, overwrite)
+			setAdapterIndex(idx, idLower, a, false)
 		}
 	}
 
@@ -46,7 +46,7 @@ func indexAdapter(idx adapterIndex, a adapters.Adapter, overwrite bool) {
 		setAdapterIndex(idx, name, a, overwrite)
 		nameLower := strings.ToLower(name)
 		if nameLower != name && nameLower != id && nameLower != idLower {
-			setAdapterIndex(idx, nameLower, a, overwrite)
+			setAdapterIndex(idx, nameLower, a, false)
 		}
 	}
 }
@@ -70,20 +70,24 @@ func (idx adapterIndex) find(toolID, toolName string) adapters.Adapter {
 }
 
 // resolvingOwnerIndex resolves the owning manager using the O(1) adapterIndex.
+// Only KindManager adapters are valid owners so a tool adapter can never shadow
+// a manager by ID/case collision.
 func resolvingOwnerIndex(a adapters.Adapter, info adapters.ToolInfo, osName, canonOS string, idx adapterIndex) adapters.Adapter {
 	if a == nil {
 		return nil
 	}
+	var owner adapters.Adapter
 	if custom, ok := a.(*adapters.CustomAdapter); ok {
 		if m := custom.ManagerAdapter(); m != nil {
-			return idx.find(m.Info().ID, m.Name())
+			owner = idx.find(m.Info().ID, m.Name())
 		}
+	} else if ownerName := lookupOSMap(info.Manager, osName, canonOS); ownerName != "" {
+		owner = idx.find(ownerName, ownerName)
 	}
-
-	if ownerName := lookupOSMap(info.Manager, osName, canonOS); ownerName != "" {
-		return idx.find(ownerName, ownerName)
+	if owner != nil && owner.Info().Kind != adapters.KindManager {
+		return nil
 	}
-	return nil
+	return owner
 }
 
 // Plan formulates an executable UpdatePlan from check outcomes and filter options.
@@ -115,6 +119,19 @@ func (e *Engine) Plan(outcomes []CheckOutcome, filter Filter) (UpdatePlan, error
 		case StatusSkipped, StatusUnknown:
 			plan.Skipped = append(plan.Skipped, oc)
 		case StatusAvailable, StatusCurrent:
+			if a := idx.find(oc.ToolID, oc.ToolName); a != nil {
+				if !isCustomAdapter(a) {
+					if declaredMgr := lookupOSMap(a.Info().Manager, e.osName, canonOS); declaredMgr != "" {
+						if owner := resolvingOwnerIndex(a, a.Info(), e.osName, canonOS, idx); owner == nil {
+							failed := oc
+							failed.Status = StatusFailed
+							failed.Err = disabledManagerError(declaredMgr, oc.ToolID)
+							plan.Failed = append(plan.Failed, failed)
+							continue
+						}
+					}
+				}
+			}
 			if planned, eligible := buildPlannedUpdate(oc, filter, idx, e.osName, canonOS); eligible {
 				plan.Updates = append(plan.Updates, planned)
 			} else {

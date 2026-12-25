@@ -820,3 +820,31 @@ func TestValidate_CustomCollidesWithOfficial(t *testing.T) {
 		t.Errorf("Validate() warnings = %q, want [%q]", warnings, want)
 	}
 }
+
+func TestValidate_CaseInsensitiveCustomCollisions(t *testing.T) {
+	t.Run("uppercase official collision warns", func(t *testing.T) {
+		cfg := DefaultConfig()
+		ApplyDefaults(cfg)
+		cfg.Custom["APT"] = CustomTool{Command: "echo custom"}
+
+		warnings, err := Validate(cfg)
+		if err != nil {
+			t.Fatalf("Validate() unexpected error: %v", err)
+		}
+		want := `custom tool "APT" conflicts with official tool; official tool takes precedence`
+		if len(warnings) != 1 || warnings[0] != want {
+			t.Errorf("Validate() warnings = %q, want [%q]", warnings, want)
+		}
+	})
+
+	t.Run("case-insensitive duplicate custom IDs error", func(t *testing.T) {
+		cfg := DefaultConfig()
+		ApplyDefaults(cfg)
+		cfg.Custom["MyTool"] = CustomTool{Command: "echo one"}
+		cfg.Custom["mytool"] = CustomTool{Command: "echo two"}
+
+		if _, err := Validate(cfg); err == nil {
+			t.Fatalf("Validate() expected error for case-insensitive duplicate custom IDs")
+		}
+	})
+}

@@ -72,11 +72,36 @@ func prepareSudoUpdate(ctx context.Context, goos, name string, args []string) (s
 	return name, adapters.PrepareSudoArgsForOS(goos, name, args), nil
 }
 
-// validatePackageName rejects empty or option-like ('-' prefixed) package names
-// so a misconfigured package string cannot inject CLI flags into package managers.
+// validatePackageName enforces a strict character allowlist on package names
+// so misconfigured or hostile package strings cannot inject CLI flags, wildcards
+// (e.g. scoop '*'), path traversal, URLs, or shell/batch metacharacters.
 func validatePackageName(pkg string) error {
-	if pkg == "" || strings.HasPrefix(pkg, "-") {
-		return fmt.Errorf("invalid package name %q: must not be empty or start with '-'", pkg)
+	if pkg == "" {
+		return fmt.Errorf("invalid package name %q: must not be empty", pkg)
+	}
+	if strings.HasPrefix(pkg, "-") || strings.HasSuffix(pkg, "-") {
+		return fmt.Errorf("invalid package name %q: must not start or end with '-'", pkg)
+	}
+	if strings.HasPrefix(pkg, ".") || strings.HasSuffix(pkg, ".") {
+		return fmt.Errorf("invalid package name %q: must not start or end with '.'", pkg)
+	}
+	if strings.HasPrefix(pkg, "/") {
+		return fmt.Errorf("invalid package name %q: must not start with '/'", pkg)
+	}
+	if strings.Contains(pkg, "..") || strings.Contains(pkg, "://") {
+		return fmt.Errorf("invalid package name %q: must not contain '..' or '://'", pkg)
+	}
+	for i := 0; i < len(pkg); i++ {
+		c := pkg[i]
+		isAlpha := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+		isDigit := c >= '0' && c <= '9'
+		switch c {
+		case '.', '_', '+', '-', '/', '@', ':':
+			continue
+		}
+		if !isAlpha && !isDigit {
+			return fmt.Errorf("invalid package name %q: contains disallowed character %q", pkg, c)
+		}
 	}
 	return nil
 }

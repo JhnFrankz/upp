@@ -2,6 +2,7 @@ package adapters
 
 import (
 	"sort"
+	"strings"
 	"sync"
 
 	"github.com/JhnFrankz/upp/internal/catalog"
@@ -132,14 +133,22 @@ func resolveAdaptersWithProvider(cfg *config.Config, osName string, provider Pro
 
 			var managerArgs []Adapter
 			if custom.Manager != "" {
+				mgrKey := strings.ToLower(custom.Manager)
 				managerDisabled := false
 				if cfg.Tools != nil {
 					if toolCfg, exists := cfg.Tools[custom.Manager]; exists && (!toolCfg.Enabled || !platform.SupportsPlatform(toolCfg.Platforms, osName)) {
 						managerDisabled = true
+					} else if mgrKey != custom.Manager {
+						if toolCfg, exists := cfg.Tools[mgrKey]; exists && (!toolCfg.Enabled || !platform.SupportsPlatform(toolCfg.Platforms, osName)) {
+							managerDisabled = true
+						}
 					}
 				}
 				if !managerDisabled && provider != nil {
-					mgr := provider.AdapterByName(custom.Manager)
+					mgr := provider.AdapterByName(mgrKey)
+					if mgr == nil && mgrKey != custom.Manager {
+						mgr = provider.AdapterByName(custom.Manager)
+					}
 					if mgr != nil && mgr.Info().Kind == KindManager && (mgr.Info().SupportsPlatform(canonOS) || mgr.Info().SupportsPlatform(osName)) {
 						if cfg.Tools != nil {
 							if toolCfg, exists := cfg.Tools[mgr.Info().ID]; exists && !toolCfg.Enabled {

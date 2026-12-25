@@ -3,7 +3,11 @@
 // or archive packages.
 package catalog
 
-import "github.com/JhnFrankz/upp/internal/platform"
+import (
+	"strings"
+
+	"github.com/JhnFrankz/upp/internal/platform"
+)
 
 // ToolSpec describes static metadata for an official tool.
 type ToolSpec struct {
@@ -82,22 +86,24 @@ func ToolNamesForPlatform(os string) []string {
 }
 
 // IsOfficial reports whether the given tool ID belongs to an official adapter.
+// Matching is case-insensitive so custom IDs cannot shadow official tools by case.
 func IsOfficial(id string) bool {
-	_, ok := toolSpecByID[id]
+	_, ok := toolSpecByID[strings.ToLower(id)]
 	return ok
 }
 
 // IsManager reports whether the given tool ID belongs to a declared manager-kind
-// official adapter (apt, brew, pacman, winget, scoop).
+// official adapter (apt, brew, pacman, winget, scoop). Matching is case-insensitive.
 func IsManager(id string) bool {
-	spec, ok := toolSpecByID[id]
+	spec, ok := toolSpecByID[strings.ToLower(id)]
 	return ok && spec.IsManager
 }
 
 // PlatformsFor returns the slice of platform names supported by the official
 // adapter with the given tool ID, or nil if the tool is unknown.
+// Matching is case-insensitive.
 func PlatformsFor(id string) []string {
-	spec, ok := toolSpecByID[id]
+	spec, ok := toolSpecByID[strings.ToLower(id)]
 	if !ok {
 		return nil
 	}

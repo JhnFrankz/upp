@@ -215,7 +215,10 @@ func (c *CustomAdapter) buildInfo() ToolInfo {
 		// independently: the manager's UpdatePolicy governs on the delegated
 		// path (spec Update Gating). The declared policy here is INERT for the
 		// CLI gate, which resolves the effective policy from the owner.
+		// Likewise, c.command is never executed when delegated, so its
+		// privileges must not pollute the delegated manager's risk decision.
 		info.Kind = KindTool
+		info.Privileges = nil
 		mgrID := c.manager.Name()
 		pkg := c.Package()
 		mgrPlatforms := c.manager.Info().Platforms
