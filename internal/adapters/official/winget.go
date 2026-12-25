@@ -2,12 +2,24 @@ package official
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os/exec"
 	"sync"
 
 	"github.com/JhnFrankz/upp/internal/adapters"
 	"github.com/JhnFrankz/upp/internal/security"
 )
+
+// wingetExitNoApplicableUpdate is WinGet's UPDATE_NOT_APPLICABLE exit code
+// (0x8A15002B / -1978335189), returned when a package is already up to date
+// or no newer compatible version applies.
+const wingetExitNoApplicableUpdate uint32 = 0x8A15002B
+
+func isWingetNoUpdateErr(err error) bool {
+	var exitErr *exec.ExitError
+	return errors.As(err, &exitErr) && uint32(exitErr.ExitCode()) == wingetExitNoApplicableUpdate
+}
 
 // WingetAdapter manages Windows Package Manager packages.
 type WingetAdapter struct{}
@@ -58,9 +70,13 @@ func (a *WingetAdapter) Check(ctx context.Context) (adapters.UpdateInfo, error) 
 	out, outErr := wingetUpgradeOutput(ctx)
 	wg.Wait()
 
+	if outErr != nil {
+		return adapters.UpdateInfo{}, outErr
+	}
+
 	latest := current
 	found := false
-	if outErr == nil && out != "" {
+	if out != "" {
 		if _, lat, ok := parseWingetUpgradeOutput(out); ok && lat != "" {
 			latest = lat
 			found = true
@@ -78,7 +94,7 @@ func (a *WingetAdapter) Check(ctx context.Context) (adapters.UpdateInfo, error) 
 }
 
 // CheckPackage reports the installed vs available version of an owned package
-// (e.g. `gh`, `Docker.Docker`, `GoLang.Go`) under winget, so an owned tool's
+// (e.g. `gh`, `Docker.DockerDesktop`, `GoLang.Go`) under winget, so an owned tool's
 // delegated Check() and the manager-group bulk path know a real update exists
 // (design D2). It runs the no-argument `winget upgrade` listing, which is the
 // READ-ONLY form that merely lists available upgrades; `winget upgrade <query>`
@@ -128,12 +144,13 @@ func (a *WingetAdapter) UpdatePackage(ctx context.Context, pkg string) (adapters
 	}
 
 	return executeUpdateCmd(ctx, updateExecConfig{
-		label:   "winget upgrade",
-		before:  before,
-		cmd:     "winget",
-		args:    []string{"upgrade", pkg},
-		onDone:  wingetUpgradeQuery.invalidate,
-		afterFn: func() string { return a.installedVersion(ctx, pkg) },
+		label:    "winget upgrade",
+		before:   before,
+		cmd:      "winget",
+		args:     []string{"upgrade", pkg},
+		onDone:   wingetUpgradeQuery.invalidate,
+		allowErr: isWingetNoUpdateErr,
+		afterFn:  func() string { return a.installedVersion(ctx, pkg) },
 	})
 }
 
@@ -160,11 +177,12 @@ func (a *WingetAdapter) Update(ctx context.Context, dryRun bool) (adapters.Resul
 	// itself (equiv. Microsoft.AppInstaller), never the packages it manages.
 	// A bulk `winget upgrade --all` is intentionally avoided.
 	return executeUpdateCmd(ctx, updateExecConfig{
-		label:  "winget upgrade",
-		before: before,
-		cmd:    "winget",
-		args:   []string{"upgrade", "winget"},
-		onDone: wingetUpgradeQuery.invalidate,
+		label:    "winget upgrade",
+		before:   before,
+		cmd:      "winget",
+		args:     []string{"upgrade", "winget"},
+		onDone:   wingetUpgradeQuery.invalidate,
+		allowErr: isWingetNoUpdateErr,
 		afterFn: func() string {
 			return extractVersionFromString(commandOutput(ctx, "winget", "--version"))
 		},

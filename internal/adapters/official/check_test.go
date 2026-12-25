@@ -273,7 +273,7 @@ func TestCheck(t *testing.T) {
 				cmdArgs:  map[string]fakeResult{"brew": {err: errors.New("brew: command not found")}},
 				shell:    map[string]fakeResult{brewUpdateCmd: failIfRun},
 			},
-			want: adapters.UpdateInfo{CurrentVersion: "", LatestVersion: "", UpdateAvailable: false},
+			wantErr: true,
 		},
 		{
 			name:    "brew/not-installed-error",
@@ -509,6 +509,15 @@ func TestCheck(t *testing.T) {
 			want: adapters.UpdateInfo{CurrentVersion: "unknown", LatestVersion: "unknown", UpdateAvailable: false},
 		},
 		{
+			name:    "bun/command-fails",
+			newAdpt: func() adapters.Adapter { return &BunAdapter{} },
+			fakes: execFakes{
+				lookPath: map[string]bool{"bun": true},
+				cmdArgs:  map[string]fakeResult{"bun": {err: errors.New("bun: command failed")}},
+			},
+			wantErr: true,
+		},
+		{
 			name:    "bun/not-installed-error",
 			newAdpt: func() adapters.Adapter { return &BunAdapter{} },
 			fakes:   execFakes{lookPath: map[string]bool{"bun": false}},
@@ -686,7 +695,7 @@ func TestCheck(t *testing.T) {
 			fakes: execFakes{
 				lookPath: map[string]bool{"docker": true, "winget": true},
 				cmdArgs: map[string]fakeResult{
-					"winget upgrade": {stdout: "Name  Id  Version  Available  Source\n------\nDocker  Docker.Docker  26.1.4  26.2.0  winget\n"},
+					"winget upgrade": {stdout: "Name  Id  Version  Available  Source\n------\nDocker  Docker.DockerDesktop  26.1.4  26.2.0  winget\n"},
 				},
 			},
 			want: adapters.UpdateInfo{CurrentVersion: "26.1.4", LatestVersion: "26.2.0", UpdateAvailable: true},
@@ -886,6 +895,19 @@ func TestCheck(t *testing.T) {
 				shell: map[string]fakeResult{wingetUpdateCmd: failIfRun},
 			},
 			want: adapters.UpdateInfo{CurrentVersion: "v1.4.0", LatestVersion: "v1.4.0", UpdateAvailable: false},
+		},
+		{
+			name:    "winget/upgrade-command-fails",
+			newAdpt: func() adapters.Adapter { return &WingetAdapter{} },
+			fakes: execFakes{
+				lookPath: map[string]bool{"winget": true},
+				cmdArgs: map[string]fakeResult{
+					"winget --version": {stdout: "v1.8.2301"},
+					"winget upgrade":   {err: context.DeadlineExceeded},
+				},
+				shell: map[string]fakeResult{wingetUpdateCmd: failIfRun},
+			},
+			wantErr: true,
 		},
 		{
 			name:    "winget/not-installed-error",

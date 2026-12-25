@@ -300,6 +300,7 @@ type updateExecConfig struct {
 	privileges []string
 	onDone     func()
 	afterFn    func() string
+	allowErr   func(error) bool
 	cmd        string
 	args       []string
 }
@@ -310,6 +311,14 @@ func executeUpdateCmd(ctx context.Context, cfg updateExecConfig) (adapters.Resul
 		cfg.onDone()
 	}
 	if err != nil {
+		if cfg.allowErr != nil && cfg.allowErr(err) {
+			return adapters.Result{
+				Success:    true,
+				Before:     cfg.before,
+				After:      cfg.before,
+				Privileges: cfg.privileges,
+			}, nil
+		}
 		return adapters.Result{
 			Success:    false,
 			Before:     cfg.before,
