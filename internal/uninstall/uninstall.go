@@ -23,7 +23,7 @@ func RemoveTarget(t Target, removeFunc func(string) error, removeAllFunc func(st
 	}
 
 	if removeFunc == nil {
-		removeFunc = os.Remove
+		removeFunc = RemoveBinary
 	}
 	if removeAllFunc == nil {
 		removeAllFunc = os.RemoveAll
@@ -41,7 +41,7 @@ func RemoveTarget(t Target, removeFunc func(string) error, removeAllFunc func(st
 // It continues even if a target fails, returning a list of all encountered errors.
 func Execute(targets []Target, removeFunc func(string) error, removeAllFunc func(string) error) []RemovalError {
 	if removeFunc == nil {
-		removeFunc = os.Remove
+		removeFunc = RemoveBinary
 	}
 	if removeAllFunc == nil {
 		removeAllFunc = os.RemoveAll

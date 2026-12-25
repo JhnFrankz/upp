@@ -1673,11 +1673,36 @@ func TestGetPathDirs_SkipsEmptySegmentsWithoutDot(t *testing.T) {
 }
 
 func TestRemoveLockHintForOS(t *testing.T) {
-	if got := removeLockHintForOS("windows", `C:\tmp\upp.lock`); !strings.Contains(got, "Remove-Item") {
-		t.Errorf("windows hint = %q, want PowerShell Remove-Item", got)
+	if got := removeLockHintForOS("windows", `C:\my dir\[upp]\upp.lock`); got != `Remove-Item -Force -LiteralPath 'C:\my dir\[upp]\upp.lock'` {
+		t.Errorf("windows hint = %q, want Remove-Item -Force -LiteralPath", got)
 	}
-	if got := removeLockHintForOS("linux", "/tmp/upp.lock"); !strings.Contains(got, "rm /tmp/upp.lock") {
-		t.Errorf("linux hint = %q, want rm /tmp/upp.lock", got)
+	if got := removeLockHintForOS("linux", "/tmp/my dir/upp.lock"); got != "rm '/tmp/my dir/upp.lock'" {
+		t.Errorf("linux hint = %q, want quoted rm path", got)
+	}
+}
+
+func TestWindowsPathExts(t *testing.T) {
+	t.Setenv("PATHEXT", ".COM;.EXE;.PS1")
+	got := windowsPathExts("mytool")
+	for _, want := range []string{".com", ".exe", ".ps1"} {
+		found := false
+		for _, g := range got {
+			if g == want {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("windowsPathExts(mytool) = %v, missing %q", got, want)
+		}
+	}
+	for _, g := range got {
+		if g == "" {
+			t.Errorf("windowsPathExts(mytool) = %v, must not include empty extension when name has no ext", got)
+		}
+	}
+	gotWithExt := windowsPathExts("mytool.exe")
+	if len(gotWithExt) == 0 || gotWithExt[0] != "" {
+		t.Errorf("windowsPathExts(mytool.exe) = %v, want empty ext first", gotWithExt)
 	}
 }
 

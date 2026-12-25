@@ -271,6 +271,9 @@ func extractShellCommandTarget(shell string, args []string) string {
 			lower := strings.ToLower(arg)
 			if (lower == "/c" || lower == "/k") && i+1 < len(args) {
 				inner := ExtractCommandBinary(args[i+1], "")
+				if inner == "" && i+2 < len(args) {
+					inner = ExtractCommandBinary(strings.Join(args[i+1:], " "), "")
+				}
 				if inner != "" && !isShellBuiltin(normalizedWrapperName(inner)) {
 					return inner
 				}
@@ -280,6 +283,9 @@ func extractShellCommandTarget(shell string, args []string) string {
 			lower := strings.ToLower(arg)
 			if (lower == "-c" || lower == "-command" || lower == "--command" || lower == "/c" || lower == "/command") && i+1 < len(args) {
 				inner := ExtractCommandBinary(args[i+1], "")
+				if inner == "" && i+2 < len(args) {
+					inner = ExtractCommandBinary(strings.Join(args[i+1:], " "), "")
+				}
 				if inner != "" && !isShellBuiltin(normalizedWrapperName(inner)) {
 					return inner
 				}

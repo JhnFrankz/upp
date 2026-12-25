@@ -17,9 +17,9 @@ func removeLockHint(lockPath string) string {
 
 func removeLockHintForOS(goos, lockPath string) string {
 	if goos == "windows" {
-		return fmt.Sprintf("Remove-Item -Force '%s'", strings.ReplaceAll(lockPath, "'", "''"))
+		return fmt.Sprintf("Remove-Item -Force -LiteralPath '%s'", strings.ReplaceAll(lockPath, "'", "''"))
 	}
-	return fmt.Sprintf("rm %s", lockPath)
+	return fmt.Sprintf("rm '%s'", strings.ReplaceAll(lockPath, "'", `'\''`))
 }
 
 func lockOpenErrorResult(lockPath string, oerr error) CheckResult {

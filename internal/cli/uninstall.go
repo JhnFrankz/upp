@@ -91,7 +91,7 @@ func runUninstall(ctx context.Context, gf *GlobalFlags, flags UninstallFlags, ou
 		deps.discover = uninstall.DiscoverTargets
 	}
 	if deps.remove == nil {
-		deps.remove = os.Remove
+		deps.remove = uninstall.RemoveBinary
 	}
 	if deps.removeAll == nil {
 		deps.removeAll = os.RemoveAll
