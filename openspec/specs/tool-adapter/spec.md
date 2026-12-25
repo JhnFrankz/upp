@@ -58,12 +58,12 @@ The `uv` adapter MUST be registered as an official tool adapter across Linux, ma
 
 | Tool | Linux | macOS | Windows |
 |------|-------|-------|---------|
-| apt | `apt install --only-upgrade apt` | N/A | N/A |
+| apt | `sudo apt install -y --only-upgrade apt` | N/A | N/A |
 | brew | `brew update` | `brew update` | N/A |
 | pacman | `sudo pacman -S --noconfirm pacman` | N/A | N/A |
 | winget | N/A | N/A | `winget upgrade winget` |
 | scoop | N/A | N/A | `scoop update scoop` |
-| nvm | `nvm install --lts` | `nvm install --lts` | N/A |
+| nvm | `nvm install --lts --default` | `nvm install --lts --default` | N/A |
 | npm | `npm update -g` | `npm update -g` | `npm update -g` |
 | pnpm | `pnpm update -g` | `pnpm update -g` | `pnpm update -g` |
 | bun | `bun upgrade` | `bun upgrade` | `bun upgrade` |
@@ -80,7 +80,7 @@ The `uv` adapter MUST be registered as an official tool adapter across Linux, ma
 | macOS docker delegates | Platform macOS, docker enabled | `docker.update()` | Delegates to `brew.update()` (owns docker on macOS) |
 | Linux gh delegates | Platform Linux, gh enabled | `gh.update()` | Delegates to `apt.update()` (owns gh on Linux) |
 | Windows gh delegates | Platform Windows, gh enabled | `gh.update()` | Delegates to `winget.update()` (owns gh on Windows) |
-| Linux apt self-only | Platform Linux, apt installed | `apt.update()` | Runs `sudo apt install --only-upgrade apt` (never `apt upgrade`) |
+| Linux apt self-only | Platform Linux, apt installed | `apt.update()` | Runs `sudo apt install -y --only-upgrade apt` (never `apt upgrade`) |
 | Linux uv adapter | Platform Linux, uv installed | `uv.update(false)` | Executes dual-scope `uv self update` (with external package manager bypass) and `uv tool upgrade --all` |
 | macOS uv adapter | Platform macOS, uv installed | `uv.update(false)` | Executes dual-scope update as standalone tool |
 | Windows uv adapter | Platform Windows, uv installed | `uv.update(false)` | Executes dual-scope update as standalone tool |
@@ -94,13 +94,13 @@ Every owned tool adapter (gh, docker, go) MUST declare, per platform, the packag
 | Tool | Linux | macOS | Windows |
 |------|-------|-------|---------|
 | gh | `gh` | `gh` | `GitHub.cli` |
-| docker | `docker-ce` | `docker` | `Docker.Docker` |
+| docker | `docker-ce` | `docker` | `Docker.DockerDesktop` |
 | go | manual binary replace (or apt/pacman) | `golang` | `GoLang.Go` |
 
 | Scenario | GIVEN | WHEN | THEN |
 |----------|-------|------|------|
 | docker on apt | Platform Linux, docker owned by apt | package resolved | Package = `docker-ce` |
-| docker on winget | Platform Windows, docker owned by winget | package resolved | Package = `Docker.Docker` |
+| docker on winget | Platform Windows, docker owned by winget | package resolved | Package = `Docker.DockerDesktop` |
 | go on brew | Platform macOS, go owned by brew | package resolved | Package = `golang` |
 | gh on apt | Platform Linux, gh owned by apt | package resolved | Package = `gh` |
 | gh on winget | Platform Windows, gh owned by winget | package resolved | Package = `GitHub.cli` |
@@ -174,7 +174,7 @@ The brew, apt, pacman, winget, and scoop adapters MUST implement self-only seman
 | Manager | `check()` | `update()` | Policy |
 |---------|-----------|------------|--------|
 | brew | `brew --version`; current-only (`Latest=Current`, `UpdateAvailable=false`) | `brew update` ONLY; MUST NOT run `brew upgrade brew` (adapter comment documents portable-ruby footgun); `brew update` is mutating (git fetch) and MUST NOT run inside `check()` | AlwaysUpdate |
-| apt | `apt-cache policy apt` — Installed vs Candidate, real availability, no root | `sudo apt install --only-upgrade apt`; MUST NOT run `apt upgrade`; row means "apt package stale" (distro-managed, often intentional) | Gated |
+| apt | `apt-cache policy apt` — Installed vs Candidate, real availability, no root | `sudo apt install -y --only-upgrade apt`; MUST NOT run `apt upgrade`; row means "apt package stale" (distro-managed, often intentional) | Gated |
 | pacman | `pacman -Q pacman` installed vs `pacman -Si pacman` candidate — real availability, no root | `sudo pacman -S --noconfirm pacman`; MUST NOT run `pacman -Syu` or `pacman -Sy`; row means "pacman package stale" | Gated |
 | winget | `winget --version` + parse `winget upgrade` (no args) for winget's own row; requires winget 1.6+ (older: availability unavailable gracefully, no error); version extraction MUST tolerate leading-v 4-part (`v1.8.x`) | `winget upgrade winget` (equiv. `Microsoft.AppInstaller`) | AlwaysUpdate |
 | scoop | `scoop status` own row (or `scoop --version`) | `scoop update scoop` | AlwaysUpdate |
@@ -185,7 +185,7 @@ The brew, apt, pacman, winget, and scoop adapters MUST implement self-only seman
 | brew never mutates in check | Homebrew installed | `brew.check()` | No `brew update` invoked (no network/git inside check) |
 | brew self-update | Sequential/CI run, brew enabled | `brew.update()` | Runs `brew update` only; never `brew upgrade brew` |
 | apt real detection | `apt-cache policy apt`: 2.7.3 installed, 2.7.4 candidate | `apt.check()` | `UpdateAvailable=true`, both versions returned |
-| apt gated sudo | apt update available | Update run | `update()` runs `sudo apt install --only-upgrade apt` (Gated, sudo) |
+| apt gated sudo | apt update available | Update run | `update()` runs `sudo apt install -y --only-upgrade apt` (Gated, sudo) |
 | pacman real detection | `pacman -Q pacman`: 6.1.0 installed, 7.0.0 candidate | `pacman.check()` | `UpdateAvailable=true`, both versions returned without root |
 | pacman self-update sudo | pacman update available | Update run | `update()` runs `sudo pacman -S --noconfirm pacman` (Gated, sudo) |
 | pacman check never mutates | pacman installed | `pacman.check()` | Reads local sync DB; MUST NOT run `pacman -Sy` |

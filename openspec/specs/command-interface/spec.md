@@ -55,10 +55,11 @@ The system MUST support exactly the following global persistent flags available 
 - `--ci`: MUST disable prompts (non-interactive execution, exit non-zero on failure).
 - `--only`: accepts comma-separated tool names for filtering active tools.
 
-The system MUST NOT register any other global flag. `--skip`, `--manager`, and `--update-group` MUST NOT exist; attempting to use any of them MUST produce the default unknown-flag rejection (error + usage, non-zero exit).
+The system MUST NOT register any other global flag. `--skip`, `--manager`, and `--update-group` MUST NOT exist; attempting to use any of them MUST produce the default unknown-flag rejection (error + usage, non-zero exit). `--version` is root-only (`upp --version`), not a persistent global flag. All six leaf subcommands enforce `cobra.NoArgs` and reject unexpected positional arguments.
 
 Filtering rules for `--only`:
 - `--only` processes ONLY the listed tools
+- Passing `--only` with zero valid parsed tokens (e.g. `--only " , "`) MUST fail with an explicit error
 - Non-existent tool names in `--only` produce a warning and are ignored
 - Tool names are case-insensitive
 - `--only` does NOT override the config — it filters the active tool set
