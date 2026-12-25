@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -95,6 +96,7 @@ func confirmYesNoCtx(ctx context.Context, in io.Reader) (bool, error) {
 func NewInitCommand(gf *GlobalFlags) *cobra.Command {
 	return &cobra.Command{
 		Use:   "init",
+		Args:  cobra.NoArgs,
 		Short: "Initialize upp configuration",
 		Long:  "Detect installed tools and generate the initial config file.",
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -132,6 +134,12 @@ func runInit(ctx context.Context, gf *GlobalFlags, deps initDeps) error {
 		return err
 	}
 	defer releaseLock()
+
+	// Re-check after acquiring the lock to close the TOCTOU window under
+	// concurrent `upp init --ci` invocations.
+	if config.Exists() && gf.CI {
+		return fmt.Errorf("%w: rerun `upp init` interactively to confirm the overwrite", ErrInitDeniedCI)
+	}
 
 	out := deps.out
 	if out == nil {
@@ -201,6 +209,9 @@ func runInit(ctx context.Context, gf *GlobalFlags, deps initDeps) error {
 	// applied defaults. Existing config: confirm before overwriting. Reaching
 	// here implies no --ci, which denied above.
 	if config.Exists() {
+		if gf.CI {
+			return fmt.Errorf("%w: rerun `upp init` interactively to confirm the overwrite", ErrInitDeniedCI)
+		}
 		_, _ = fmt.Fprintln(out)
 		_, _ = fmt.Fprintln(out, "  Config already exists. Overwrite with new detection?")
 		_, _ = fmt.Fprint(out, "  [y/N] ")
@@ -242,6 +253,9 @@ func runInit(ctx context.Context, gf *GlobalFlags, deps initDeps) error {
 
 	if err := config.Save(cfg); err != nil {
 		return fmt.Errorf("cannot save config: %w", err)
+	}
+	if cacheDir, cerr := config.CacheDir(); cerr == nil {
+		engine.New(cfg, p.OS, engine.WithCheckCache(filepath.Join(cacheDir, "check-cache.json"), engine.DefaultCheckCacheTTL)).InvalidateCheckCache()
 	}
 
 	path, _ := config.ConfigPath()

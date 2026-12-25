@@ -83,7 +83,7 @@ func ConfigDir() (string, error) {
 	switch p.OS {
 	case platform.OSWindows:
 		appData := os.Getenv("APPDATA")
-		if appData == "" {
+		if appData == "" || !filepath.IsAbs(appData) {
 			appData = filepath.Join(home, "AppData", "Roaming")
 		}
 		return filepath.Join(appData, "upp"), nil
@@ -93,12 +93,17 @@ func ConfigDir() (string, error) {
 }
 
 // CacheDir returns the platform-appropriate cache directory for upp.
+// Relative XDG_CACHE_HOME/LOCALAPPDATA values are ignored so callers such as
+// `upp uninstall` can never resolve cache paths inside the current directory.
 func CacheDir() (string, error) {
 	cacheRoot, err := os.UserCacheDir()
-	if err != nil {
+	if err != nil || !filepath.IsAbs(cacheRoot) {
 		home, herr := os.UserHomeDir()
 		if herr != nil {
 			return "", fmt.Errorf("cannot determine cache directory: %w", err)
+		}
+		if p, perr := detectPlatformFn(); perr == nil && p.OS == platform.OSWindows {
+			return filepath.Join(home, "AppData", "Local", "upp"), nil
 		}
 		return filepath.Join(home, ".cache", "upp"), nil
 	}

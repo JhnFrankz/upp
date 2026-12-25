@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"runtime"
 	"sync"
+	"time"
 
 	"github.com/JhnFrankz/upp/internal/adapters"
 	"github.com/JhnFrankz/upp/internal/security"
@@ -127,8 +128,12 @@ func (e *Engine) Check(ctx context.Context, adapterList []adapters.Adapter, onPr
 		return outcomes, nil
 	}
 
-	var cached map[string]cachedOutcome
+	var (
+		cached         map[string]cachedOutcome
+		checkStartedAt time.Time
+	)
 	if e.checkCache != nil {
+		checkStartedAt = e.checkCache.now()
 		cached = e.checkCache.Load(e.osName)
 	}
 
@@ -253,7 +258,7 @@ func (e *Engine) Check(ctx context.Context, adapterList []adapters.Adapter, onPr
 			updated = true
 		}
 		if updated {
-			e.checkCache.Save(e.osName, merged)
+			e.checkCache.Save(e.osName, merged, checkStartedAt)
 		}
 	}
 

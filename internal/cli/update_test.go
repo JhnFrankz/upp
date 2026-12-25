@@ -3153,3 +3153,80 @@ func TestExecutePlannedUpdate_OfficialMissingManagerFailsClosed(t *testing.T) {
 		t.Fatalf("expected error mentioning disabled manager \"apt\", got %v", res.Error)
 	}
 }
+
+func TestLeafCommands_RejectPositionalArgsAndEmptyOnly(t *testing.T) {
+	for _, name := range []string{"list", "update", "init", "self-update", "uninstall", "doctor"} {
+		t.Run("rejects positional arg/"+name, func(t *testing.T) {
+			root, gf := BuildRoot()
+			AddCommands(root, gf)
+			root.SetArgs([]string{name, "unexpected-arg"})
+			root.SetOut(&bytes.Buffer{})
+			root.SetErr(&bytes.Buffer{})
+			if err := root.Execute(); err == nil {
+				t.Fatalf("expected %s to reject positional arg", name)
+			}
+		})
+	}
+	for _, name := range []string{"list", "update"} {
+		t.Run("rejects empty --only/"+name, func(t *testing.T) {
+			root, gf := BuildRoot()
+			AddCommands(root, gf)
+			root.SetArgs([]string{name, "--only", " , "})
+			root.SetOut(&bytes.Buffer{})
+			root.SetErr(&bytes.Buffer{})
+			if err := root.Execute(); err == nil {
+				t.Fatalf("expected %s --only ' , ' to fail", name)
+			}
+		})
+	}
+}
+
+func TestRunUpdate_RedirectedStdoutStaysSequential(t *testing.T) {
+	probeHome(t)
+	selectorCalled := false
+	fake := &fakeUpdateAdapter{
+		name:   "bun",
+		trust:  security.TrustOfficial,
+		policy: adapters.PolicyGated,
+		info:   adapters.UpdateInfo{CurrentVersion: "1.0.0", LatestVersion: "1.0.0"},
+	}
+	var out bytes.Buffer
+	err := runUpdateContext(context.Background(), &GlobalFlags{}, &UpdateFlags{}, updateDeps{
+		acquireLock:      func() (*lock.Lock, error) { return nil, nil },
+		buildAdapterList: fakeAdapterList(fake),
+		stdinIsTTY:       func() bool { return true },
+		stdoutIsTTY:      writerIsTTY,
+		selector: func([]output.SelectOption) ([]string, bool) {
+			selectorCalled = true
+			return nil, true
+		},
+		in:  strings.NewReader(""),
+		out: &out,
+	})
+	if err != nil {
+		t.Fatalf("runUpdateContext() error = %v", err)
+	}
+	if selectorCalled {
+		t.Fatal("interactive selector MUST NOT run when stdout is redirected (non-TTY)")
+	}
+}
+
+func TestRunSequential_FailedCheckRendersErrorAndVerboseStderr(t *testing.T) {
+	probeHome(t)
+	fake := &fakeUpdateAdapter{
+		name:     "brew",
+		trust:    security.TrustOfficial,
+		policy:   adapters.PolicyGated,
+		checkErr: errors.New("boom-check-failure"),
+	}
+	var out bytes.Buffer
+	r := output.NewRendererForced(&out, false, false, false, true)
+	eng := engine.New(&config.Config{}, "linux", engine.WithAdapters([]adapters.Adapter{fake}))
+	sess := NewUpdateSession(context.Background(), &GlobalFlags{Verbose: true}, &UpdateFlags{DryRun: true}, r, eng, []adapters.Adapter{fake}, "linux", nil, &out)
+	if err := sess.RunSequential([]adapters.Adapter{fake}); err != nil {
+		t.Fatalf("RunSequential() error = %v", err)
+	}
+	if !strings.Contains(out.String(), "boom-check-failure") {
+		t.Fatalf("expected failed check error in dry-run -v output, got:\n%s", out.String())
+	}
+}

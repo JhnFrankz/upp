@@ -267,3 +267,25 @@ func TestExecute_BestEffortPartialFailure(t *testing.T) {
 		t.Errorf("expected failure on binary path, got: %s", errs[0].Target.Path)
 	}
 }
+
+func TestDiscoverTargets_RejectsRelativeAndNonUppDirs(t *testing.T) {
+	tmpDir := t.TempDir()
+	binPath := filepath.Join(tmpDir, "upp")
+	if err := os.WriteFile(binPath, []byte("bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	nonUppDir := filepath.Join(tmpDir, "important-data")
+	if err := os.MkdirAll(nonUppDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	targets, err := uninstall.DiscoverTargets(binPath, "./upp", nonUppDir)
+	if err != nil {
+		t.Fatalf("DiscoverTargets() error = %v", err)
+	}
+	for _, tgt := range targets {
+		if tgt.Type == uninstall.TargetConfig || tgt.Type == uninstall.TargetCache {
+			t.Errorf("unexpected unsafe removable target: %+v", tgt)
+		}
+	}
+}

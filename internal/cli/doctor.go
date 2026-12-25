@@ -20,6 +20,7 @@ type doctorDeps struct {
 func NewDoctorCommand(gf *GlobalFlags) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "doctor",
+		Args:  cobra.NoArgs,
 		Short: "Run environment and configuration diagnostics",
 		Long: "Run environment and configuration diagnostics: inspect configuration validity, " +
 			"storage permissions, orphaned process locks, package manager conflicts, active tool PATH shadowing, " +

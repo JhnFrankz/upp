@@ -48,6 +48,7 @@ func NewUninstallCommand(gf *GlobalFlags) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "uninstall",
+		Args:  cobra.NoArgs,
 		Short: "Uninstall upp and remove all binaries, configuration, and caches",
 		Long: "Completely uninstall upp by removing the active binary, historical backups, " +
 			"config directory, and cache directory.\n" +
@@ -163,6 +164,9 @@ func runUninstall(ctx context.Context, gf *GlobalFlags, flags UninstallFlags, ou
 		for _, t := range targets {
 			if err := ctx.Err(); err != nil {
 				return err
+			}
+			if !t.Exists {
+				continue
 			}
 			r.UninstallDryRunTarget(string(t.Type), t.Path)
 		}

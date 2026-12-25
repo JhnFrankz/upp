@@ -277,6 +277,30 @@ func TestUninstall_CommandHelp(t *testing.T) {
 	}
 }
 
+func TestUninstall_DryRunSkipsMissingDirs(t *testing.T) {
+	var buf bytes.Buffer
+	deps := uninstallDeps{
+		execPath: func() (string, error) { return "/tmp/upp", nil },
+		discover: func(execPath, configDir, cacheDir string) ([]uninstall.Target, error) {
+			return []uninstall.Target{
+				{Type: uninstall.TargetBinary, Path: "/tmp/upp", Exists: true},
+				{Type: uninstall.TargetConfig, Path: "/tmp/missing-config/upp", Exists: false},
+				{Type: uninstall.TargetCache, Path: "/tmp/missing-cache/upp", Exists: false},
+			}, nil
+		},
+	}
+	if err := runUninstall(context.Background(), &GlobalFlags{}, UninstallFlags{DryRun: true}, &buf, deps); err != nil {
+		t.Fatalf("runUninstall(dry-run) error = %v", err)
+	}
+	out := buf.String()
+	if !strings.Contains(out, "/tmp/upp") {
+		t.Errorf("expected existing binary in dry-run output, got:\n%s", out)
+	}
+	if strings.Contains(out, "missing-config") || strings.Contains(out, "missing-cache") {
+		t.Errorf("dry-run must skip non-existent dirs, got:\n%s", out)
+	}
+}
+
 func TestUninstall_LockAlreadyRunning(t *testing.T) {
 	var buf bytes.Buffer
 	deps := uninstallDeps{
