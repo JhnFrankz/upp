@@ -2341,7 +2341,7 @@ func TestGo_LinuxAtomicSwapAndRollback(t *testing.T) {
 		baseFn := runCmdArgsUpdateFn
 		runCmdArgsUpdateFn = func(c context.Context, name string, args ...string) (string, string, error) {
 			if name == "sudo" && len(args) >= 2 && args[0] == "chown" {
-				*(&recordedCalls) = append(*(&recordedCalls), append([]string{name}, args...))
+				recordedCalls = append(recordedCalls, append([]string{name}, args...))
 				return "", "", errors.New("chown failed")
 			}
 			return baseFn(c, name, args...)
