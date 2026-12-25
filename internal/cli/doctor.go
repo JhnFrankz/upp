@@ -47,6 +47,9 @@ func runDoctor(ctx context.Context, gf *GlobalFlags, out io.Writer, deps doctorD
 	}
 
 	results := deps.diagnose(ctx, deps.deps)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
 	r := output.NewRendererVerbose(out, gf.Quiet, gf.Verbose)
 	presentDoctorResults(r, results, gf.Quiet, gf.Verbose)

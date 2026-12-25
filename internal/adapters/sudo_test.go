@@ -127,3 +127,15 @@ func TestCommandUsesSudo(t *testing.T) {
 		}
 	}
 }
+
+func TestEnsureSudoAuthForOS_SkipsNonInteractiveCI(t *testing.T) {
+	restore := SetSudoTestSeams(func() bool { return true }, func(context.Context) error {
+		return errors.New("sudo -v must not be invoked in non-interactive/CI mode")
+	})
+	defer restore()
+
+	ctx := WithNonInteractive(context.Background())
+	if err := EnsureSudoAuthForOS(ctx, "linux"); err != nil {
+		t.Fatalf("EnsureSudoAuthForOS(non-interactive) error = %v, want nil", err)
+	}
+}

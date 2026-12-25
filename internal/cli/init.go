@@ -55,15 +55,40 @@ func readConfirmation(in io.Reader) (string, error) {
 // explicitly confirmed with "y" or "yes" (case-insensitive). Returns io.EOF if
 // input ends before any byte is read.
 func confirmYesNo(in io.Reader) (bool, error) {
+	return confirmYesNoCtx(context.Background(), in)
+}
+
+// confirmYesNoCtx reads one answer line from in and unblocks immediately if
+// ctx is canceled, returning ctx.Err().
+func confirmYesNoCtx(ctx context.Context, in io.Reader) (bool, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	if in == nil {
 		in = os.Stdin
 	}
-	response, err := readConfirmation(in)
-	if err != nil {
-		return false, io.EOF
+	type answer struct {
+		line string
+		err  error
 	}
-	norm := strings.ToLower(strings.TrimSpace(response))
-	return norm == "y" || norm == "yes", nil
+	ch := make(chan answer, 1)
+	go func() {
+		line, err := readConfirmation(in)
+		ch <- answer{line: line, err: err}
+	}()
+	select {
+	case <-ctx.Done():
+		return false, ctx.Err()
+	case ans := <-ch:
+		if ans.err != nil {
+			return false, io.EOF
+		}
+		norm := strings.ToLower(strings.TrimSpace(ans.line))
+		return norm == "y" || norm == "yes", nil
+	}
 }
 
 // NewInitCommand creates the `upp init` command.
@@ -185,9 +210,12 @@ func runInit(ctx context.Context, gf *GlobalFlags, deps initDeps) error {
 			confirmed = norm == "y" || norm == "yes"
 		} else {
 			var err error
-			confirmed, err = confirmYesNo(deps.in)
+			confirmed, err = confirmYesNoCtx(ctx, deps.in)
 			if err != nil {
 				_, _ = fmt.Fprintln(out)
+				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+					return err
+				}
 				return fmt.Errorf("%w: rerun `upp init` interactively to confirm the overwrite", ErrInitNonInteractive)
 			}
 		}
@@ -197,6 +225,9 @@ func runInit(ctx context.Context, gf *GlobalFlags, deps initDeps) error {
 		}
 	}
 
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	// Build config with detected tools in a single pass
 	cfg := config.DefaultConfig()
 	names := catalog.ToolNamesForPlatform(p.OS)

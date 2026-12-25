@@ -45,8 +45,24 @@ func (s *UpdateSession) RunSequential(filteredAdapters []adapters.Adapter) error
 			return err
 		}
 	}
+	if !s.GlobalFlags.CI {
+		for _, a := range checkAdapters {
+			if _, skipped := a.(unconsentedCheckAdapter); skipped {
+				continue
+			}
+			if adapters.CommandUsesSudo(a.Info().CheckCommand) {
+				if err := adapters.EnsureSudoAuthForOS(s.Ctx, s.OSName); err != nil {
+					return err
+				}
+				break
+			}
+		}
+	}
 	outcomes, err := s.Engine.Check(s.Ctx, checkAdapters, nil)
 	if err != nil {
+		return err
+	}
+	if err := s.Ctx.Err(); err != nil {
 		return err
 	}
 
@@ -150,6 +166,9 @@ func (s *UpdateSession) RunSequential(filteredAdapters []adapters.Adapter) error
 			// the interactive path (design D2/D3); the plan's PlannedUpdate is
 			// the source of policy, not a re-derivation here.
 			res := s.ExecutePlannedUpdate(u, a, updateIndex, updateTotal)
+			if err := s.Ctx.Err(); err != nil {
+				return err
+			}
 			s.Renderer.ToolLine(res)
 			results[i] = res
 			if results[i].Status == output.StatusFailed {
@@ -163,6 +182,9 @@ func (s *UpdateSession) RunSequential(filteredAdapters []adapters.Adapter) error
 		}
 	}
 
+	if err := s.Ctx.Err(); err != nil {
+		return err
+	}
 	summary := output.Summary{
 		Results: results,
 		DryRun:  s.UpdateFlags.DryRun,
@@ -206,6 +228,19 @@ func (s *UpdateSession) RunInteractive(filteredAdapters []adapters.Adapter) erro
 		return err
 	}
 	checkAdapters = authorized
+	if !s.GlobalFlags.CI {
+		for _, a := range checkAdapters {
+			if _, skipped := a.(unconsentedCheckAdapter); skipped {
+				continue
+			}
+			if adapters.CommandUsesSudo(a.Info().CheckCommand) {
+				if err := adapters.EnsureSudoAuthForOS(s.Ctx, s.OSName); err != nil {
+					return err
+				}
+				break
+			}
+		}
+	}
 	names := make([]string, len(checkAdapters))
 	for i, a := range checkAdapters {
 		names[i] = a.Info().Name
@@ -366,6 +401,9 @@ func (s *UpdateSession) RunInteractive(filteredAdapters []adapters.Adapter) erro
 		}
 		updateIndex++
 		res := s.ExecutePlannedUpdate(p, a, updateIndex, updateTotal)
+		if err := s.Ctx.Err(); err != nil {
+			return err
+		}
 		s.Renderer.ToolLine(res)
 		if res.Status == output.StatusFailed {
 			hasFailure = true
@@ -373,6 +411,9 @@ func (s *UpdateSession) RunInteractive(filteredAdapters []adapters.Adapter) erro
 		results = append(results, res)
 	}
 
+	if err := s.Ctx.Err(); err != nil {
+		return err
+	}
 	// A selected ID that matched no outcome/plan is unresolvable: surface it as
 	// an explicit failure rather than silently ignoring the selection (spec
 	// Unresolvable selection).

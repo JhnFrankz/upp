@@ -7,19 +7,57 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"golang.org/x/term"
 )
 
+type nonInteractiveCtxKey struct{}
+
+// WithNonInteractive returns a derived context that marks execution as
+// non-interactive (e.g. --ci mode) so interactive helpers such as sudo -v
+// fail fast instead of prompting on a TTY/PTY.
+func WithNonInteractive(ctx context.Context) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, nonInteractiveCtxKey{}, true)
+}
+
+// IsNonInteractive reports whether ctx was marked non-interactive via
+// WithNonInteractive.
+func IsNonInteractive(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	v, _ := ctx.Value(nonInteractiveCtxKey{}).(bool)
+	return v
+}
+
+const sudoAuthTimeout = 2 * time.Minute
+
 var (
+	sudoAuthMu        sync.Mutex
 	stdinIsTerminalFn = func() bool {
 		return term.IsTerminal(int(os.Stdin.Fd()))
 	}
 	sudoInteractiveAuthFn = func(ctx context.Context) error {
-		cmd := exec.CommandContext(ctx, "sudo", "-v")
+		authCtx, cancel := context.WithTimeout(ctx, sudoAuthTimeout)
+		defer cancel()
+		cmd := exec.CommandContext(authCtx, "sudo", "-v")
 		cmd.Stdin = os.Stdin
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
+		cmd.WaitDelay = execReapDelay
+		// Send SIGINT instead of SIGKILL on cancel/timeout so sudo can restore
+		// TTY echo state before exiting.
+		cmd.Cancel = func() error {
+			if cmd.Process != nil {
+				return cmd.Process.Signal(os.Interrupt)
+			}
+			return nil
+		}
 		return cmd.Run()
 	}
 )
@@ -73,10 +111,16 @@ func hasWord(s, word string) bool {
 
 // EnsureSudoAuthForOS pre-authenticates sudo credentials on the foreground TTY
 // for the specified OS name before spawning a Setpgid background-pgrp child,
-// preventing SIGTTIN hangs.
+// preventing SIGTTIN hangs. It is serialized via sudoAuthMu so concurrent
+// check workers never race on /dev/tty, and skipped in non-interactive/CI mode.
 func EnsureSudoAuthForOS(ctx context.Context, goos string) error {
-	if goos == "windows" || !stdinIsTerminalFn() {
+	if goos == "windows" || IsNonInteractive(ctx) || !stdinIsTerminalFn() {
 		return nil
+	}
+	sudoAuthMu.Lock()
+	defer sudoAuthMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if err := sudoInteractiveAuthFn(ctx); err != nil {
 		return fmt.Errorf("sudo authentication failed: %w", err)

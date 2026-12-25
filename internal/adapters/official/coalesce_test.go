@@ -515,3 +515,96 @@ func TestGoAdapterInfo_CachesLookPathOnDarwinAndWindows(t *testing.T) {
 		})
 	}
 }
+
+func TestCoalescedQuery_CancelsWhenAllWaitersAbort(t *testing.T) {
+	var q coalescedQuery
+	started := make(chan struct{})
+	var fnCanceled atomic.Bool
+
+	ctx, cancel := context.WithCancel(context.Background())
+	errCh := make(chan error, 1)
+	go func() {
+		_, err := q.run(ctx, func(fnCtx context.Context) (string, error) {
+			close(started)
+			<-fnCtx.Done()
+			fnCanceled.Store(true)
+			return "", fnCtx.Err()
+		})
+		errCh <- err
+	}()
+
+	<-started
+	cancel()
+
+	err := <-errCh
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("run() error = %v, want context.Canceled", err)
+	}
+	if !fnCanceled.Load() {
+		t.Fatal("expected shared query fnCtx to be canceled when sole waiter aborted")
+	}
+	q.mu.Lock()
+	inflight := q.inflight
+	q.mu.Unlock()
+	if inflight != nil {
+		t.Fatal("expected q.inflight to be cleared after sole waiter aborted")
+	}
+}
+
+func TestCoalescedQuery_KeepsAliveWhilePeerWaits(t *testing.T) {
+	var q coalescedQuery
+	started := make(chan struct{})
+	release := make(chan struct{})
+
+	ctx1, cancel1 := context.WithCancel(context.Background())
+	errCh1 := make(chan error, 1)
+	go func() {
+		_, err := q.run(ctx1, func(fnCtx context.Context) (string, error) {
+			close(started)
+			select {
+			case <-release:
+				return "ok", nil
+			case <-fnCtx.Done():
+				return "", fnCtx.Err()
+			}
+		})
+		errCh1 <- err
+	}()
+	<-started
+
+	type result struct {
+		out string
+		err error
+	}
+	resCh2 := make(chan result, 1)
+	go func() {
+		out, err := q.run(context.Background(), func(context.Context) (string, error) {
+			return "unexpected-second-call", nil
+		})
+		resCh2 <- result{out: out, err: err}
+	}()
+
+	// Wait until waiter 2 has joined q.inflight.
+	for i := 0; i < 1000; i++ {
+		q.mu.Lock()
+		waiters := 0
+		if q.inflight != nil {
+			waiters = q.inflight.waiters
+		}
+		q.mu.Unlock()
+		if waiters >= 2 {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	cancel1()
+	if err := <-errCh1; !errors.Is(err, context.Canceled) {
+		t.Fatalf("waiter 1 err = %v, want context.Canceled", err)
+	}
+	close(release)
+	res2 := <-resCh2
+	if res2.err != nil || res2.out != "ok" {
+		t.Fatalf("waiter 2 = (%q, %v), want (\"ok\", nil)", res2.out, res2.err)
+	}
+}

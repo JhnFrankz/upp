@@ -3,6 +3,7 @@ package adapters
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"runtime"
@@ -121,6 +122,9 @@ func RunCommandWithTimeout(ctx context.Context, cmd *exec.Cmd) (stdout, stderr s
 	}
 
 	err = cmd.Run()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		killProcessGroup(cmd)
+	}
 	if err != nil && ctx.Err() != nil {
 		return stdoutBuf.String(), stderrBuf.String(), fmt.Errorf("%w: %v", ctx.Err(), err)
 	}
