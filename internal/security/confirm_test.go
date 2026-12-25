@@ -559,7 +559,6 @@ func TestConfirmAction_CustomTrustedMedium_CheckCmdCI(t *testing.T) {
 }
 
 func TestConfirmAction_ContextCanceledUnblocksPrompt(t *testing.T) {
-	// Not parallel: *io.PipeReader uses shared package-level lastPromptBuf state.
 	pr, pw := io.Pipe()
 	defer func() { _ = pw.Close() }()
 	defer func() { _ = pr.Close() }()
@@ -581,5 +580,26 @@ func TestConfirmAction_ContextCanceledUnblocksPrompt(t *testing.T) {
 
 	if got := <-done; got != ConfirmCanceled {
 		t.Fatalf("ConfirmAction(canceled ctx) = %v, want ConfirmCanceled", got)
+	}
+
+	// Second prompt on the same blocking reader must reuse the in-flight reader
+	// goroutine cleanly with zero data race under -race.
+	done2 := make(chan ConfirmDecision, 1)
+	go func() {
+		done2 <- ConfirmAction(ConfirmConfig{
+			Context:    context.Background(),
+			ToolName:   "mytool2",
+			TrustLevel: TrustCustomUntrusted,
+			RiskLevel:  RiskHigh,
+			Command:    "sudo mytool2",
+			Reader:     pr,
+			Writer:     io.Discard,
+		})
+	}()
+	if _, err := io.WriteString(pw, "n\n"); err != nil {
+		t.Fatalf("write to pipe: %v", err)
+	}
+	if got := <-done2; got != ConfirmDeny {
+		t.Fatalf("second ConfirmAction after cancel = %v, want ConfirmDeny", got)
 	}
 }

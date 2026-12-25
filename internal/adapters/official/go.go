@@ -211,7 +211,11 @@ func (a *GoAdapter) Update(ctx context.Context, dryRun bool) (adapters.Result, e
 		if errMsg == nil {
 			errMsg = fmt.Errorf("%s", truncate(stderr, 200))
 		}
-		cleanupStage()
+		// Skip privileged cleanup if staging never ran (e.g. Ctrl-C or sudo -v
+		// auth failure) so we never re-prompt sudo -v for a nonexistent path.
+		if ctx.Err() == nil && goStageExistsFn(localStage) {
+			cleanupStage()
+		}
 		return adapters.Result{
 			Success:    false,
 			Before:     before,

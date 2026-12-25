@@ -103,6 +103,13 @@ var goTargetExistsFn = func() bool {
 	return err == nil
 }
 
+// goStageExistsFn checks whether a staging directory exists on disk before
+// invoking privileged cleanup after a failed pre-stage move.
+var goStageExistsFn = func(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
 // goStagedValidFn verifies the extracted Go tree contains a non-directory bin/go
 // executable before any privileged staging or backup operation runs.
 var goStagedValidFn = func(stagedDir string) error {
