@@ -18,6 +18,7 @@ type doctorDeps struct {
 
 // NewDoctorCommand creates the `upp doctor` command.
 func NewDoctorCommand(gf *GlobalFlags) *cobra.Command {
+	var noNetwork bool
 	cmd := &cobra.Command{
 		Use:   "doctor",
 		Args:  cobra.NoArgs,
@@ -26,9 +27,14 @@ func NewDoctorCommand(gf *GlobalFlags) *cobra.Command {
 			"storage permissions, orphaned process locks, package manager conflicts, active tool PATH shadowing, " +
 			"and upstream network connectivity.",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runDoctor(cmd.Context(), gf, cmd.OutOrStdout(), cliDeps.doctor)
+			d := cliDeps.doctor
+			if noNetwork {
+				d.deps.SkipNetwork = true
+			}
+			return runDoctor(cmd.Context(), gf, cmd.OutOrStdout(), d)
 		},
 	}
+	cmd.Flags().BoolVar(&noNetwork, "no-network", false, "Skip upstream HTTPS connectivity checks")
 	return cmd
 }
 

@@ -68,8 +68,9 @@ type DoctorDeps struct {
 	Platform     platform.Platform
 	// Adapters contains platform tool adapters to diagnose. Injected by the CLI
 	// or caller to keep package doctor decoupled from concrete official adapters.
-	Adapters []adapters.Adapter
-	HTTPGet  func(ctx context.Context, url string) (int, error)
+	Adapters    []adapters.Adapter
+	HTTPGet     func(ctx context.Context, url string) (int, error)
+	SkipNetwork bool
 }
 
 // Diagnose executes all diagnostic checks and returns the results.
@@ -134,10 +135,13 @@ func Diagnose(ctx context.Context, deps DoctorDeps) []CheckResult {
 	}
 	// Overlap network probes with local storage/lock/manager/path checks while
 	// preserving deterministic output ordering by appending netCh at the end.
-	netCh := make(chan []CheckResult, 1)
-	go func() {
-		netCh <- checkNetwork(ctx, nil, deps)
-	}()
+	var netCh chan []CheckResult
+	if !deps.SkipNetwork {
+		netCh = make(chan []CheckResult, 1)
+		go func() {
+			netCh <- checkNetwork(ctx, nil, deps)
+		}()
+	}
 
 	results = checkStorageAndConfig(results, deps)
 	if ctx.Err() != nil {
@@ -155,7 +159,9 @@ func Diagnose(ctx context.Context, deps DoctorDeps) []CheckResult {
 	if ctx.Err() != nil {
 		return results
 	}
-	results = append(results, <-netCh...)
+	if netCh != nil {
+		results = append(results, <-netCh...)
+	}
 
 	return results
 }

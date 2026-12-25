@@ -9,9 +9,19 @@ import (
 	"time"
 )
 
-// defaultDoctorHTTPClient is reused across HTTP checks to enable connection pooling and keep-alives.
+// defaultDoctorHTTPClient is reused across HTTP checks to enable connection
+// pooling and keep-alives while enforcing HTTPS-only redirects.
 var defaultDoctorHTTPClient = &http.Client{
 	Timeout: 3 * time.Second,
+	CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return fmt.Errorf("too many redirects")
+		}
+		if req.URL.Scheme != "https" {
+			return fmt.Errorf("refusing non-HTTPS redirect to %s", req.URL.Scheme)
+		}
+		return nil
+	},
 }
 
 func defaultHTTPGet(ctx context.Context, url string) (int, error) {

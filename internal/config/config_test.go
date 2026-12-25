@@ -847,6 +847,60 @@ func TestValidate_CaseInsensitiveCustomCollisions(t *testing.T) {
 			t.Fatalf("Validate() expected error for case-insensitive duplicate custom IDs")
 		}
 	})
+
+	t.Run("case-insensitive duplicate tool IDs error", func(t *testing.T) {
+		cfg := DefaultConfig()
+		cfg.Tools["apt"] = ToolConfig{Enabled: true}
+		cfg.Tools["APT"] = ToolConfig{Enabled: false}
+
+		if _, err := Validate(cfg); err == nil {
+			t.Fatalf("Validate() expected error for case-insensitive duplicate tool IDs")
+		}
+	})
+
+	t.Run("mixed-case custom reference validates", func(t *testing.T) {
+		cfg := DefaultConfig()
+		cfg.Custom["MyTool"] = CustomTool{Command: "echo ok"}
+		cfg.Tools["mytool"] = ToolConfig{Enabled: true}
+
+		if _, err := Validate(cfg); err != nil {
+			t.Fatalf("Validate() unexpected error for mixed-case custom reference: %v", err)
+		}
+	})
+}
+
+func TestLoad_NormalizesKeysToLowercase(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+
+	cfgPath, err := ConfigPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	content := "version = 1\n\n[tools.APT]\nenabled = false\n\n[custom.MyTool]\ncommand = \"echo ok\"\n"
+	if err := os.WriteFile(cfgPath, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, _, err := Load()
+	if err != nil {
+		t.Fatalf("Load() unexpected error: %v", err)
+	}
+	if tc, ok := cfg.Tools["apt"]; !ok || tc.Enabled {
+		t.Errorf("cfg.Tools[apt] = (%+v, %v), want Enabled=false", tc, ok)
+	}
+	if _, ok := cfg.Tools["APT"]; ok {
+		t.Errorf("expected uppercase APT key to be normalized to apt")
+	}
+	if _, ok := cfg.Custom["mytool"]; !ok {
+		t.Errorf("expected MyTool key to be normalized to mytool")
+	}
 }
 
 func TestCacheDir_RejectsRelativeEnv(t *testing.T) {

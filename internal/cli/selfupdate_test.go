@@ -351,8 +351,8 @@ func TestSelfUpdate_NonTTY(t *testing.T) {
 	if backups := backupFiles(t, bin); len(backups) != 0 {
 		t.Errorf("non-TTY denial must not create backups, got %v", backups)
 	}
-	if got := reqs.Load(); got != 3 {
-		t.Errorf("non-TTY denial happens at the gate after download (design D8), got %d requests", got)
+	if got := reqs.Load(); got != 0 {
+		t.Errorf("non-TTY denial must abort before downloading, got %d requests", got)
 	}
 }
 

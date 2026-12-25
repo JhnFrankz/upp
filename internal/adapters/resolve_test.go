@@ -252,12 +252,12 @@ func TestResolveAdapters_CustomToolDisabledManager(t *testing.T) {
 		t.Fatalf("expected only my-tool, got %v", resolved)
 	}
 
-	ca, ok := resolved[0].(*CustomAdapter)
-	if !ok {
-		t.Fatalf("expected *CustomAdapter, got %T", resolved[0])
+	if _, err := resolved[0].Check(context.Background()); err == nil {
+		t.Errorf("expected Check to fail closed when manager is disabled in config")
 	}
-	if ca.ManagerAdapter() != nil {
-		t.Errorf("expected nil ManagerAdapter when manager is disabled in config, got %v", ca.ManagerAdapter())
+	res, err := resolved[0].Update(context.Background(), false)
+	if err == nil || res.Success {
+		t.Errorf("expected Update to fail closed when manager is disabled in config, got (%+v, %v)", res, err)
 	}
 }
 
@@ -307,12 +307,12 @@ func TestResolveAdapters_CustomToolManagerDisabledByID(t *testing.T) {
 	if len(resolved) != 1 {
 		t.Fatalf("expected 1 custom tool, got %d", len(resolved))
 	}
-	ca, ok := resolved[0].(*CustomAdapter)
-	if !ok {
-		t.Fatalf("expected *CustomAdapter, got %T", resolved[0])
+	if _, err := resolved[0].Check(context.Background()); err == nil {
+		t.Errorf("expected Check to fail closed when manager is disabled by ID/name")
 	}
-	if ca.ManagerAdapter() != nil {
-		t.Errorf("expected nil ManagerAdapter when manager is disabled by ID/name in config, got %v", ca.ManagerAdapter())
+	res, err := resolved[0].Update(context.Background(), false)
+	if err == nil || res.Success {
+		t.Errorf("expected Update to fail closed when manager is disabled by ID/name, got (%+v, %v)", res, err)
 	}
 }
 
@@ -390,8 +390,13 @@ func TestResolveAdapters_RespectsToolConfigPlatforms(t *testing.T) {
 	}
 	if a, ok := gotLinux["macmanaged"]; !ok {
 		t.Errorf("macmanaged supporting linux should be included on linux")
-	} else if len(a.Info().Manager) != 0 {
-		t.Errorf("macmanaged manager = %v on linux, want standalone (empty) when brew is restricted to macos", a.Info().Manager)
+	} else {
+		if _, err := a.Check(context.Background()); err == nil {
+			t.Errorf("macmanaged Check on linux must fail closed when brew is macos-only")
+		}
+		if res, err := a.Update(context.Background(), false); err == nil || res.Success {
+			t.Errorf("macmanaged Update on linux must fail closed when brew is macos-only, got (%+v, %v)", res, err)
+		}
 	}
 
 	// On darwin (alias for macos): npm and brew are included, winonly is excluded,
