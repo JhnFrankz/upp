@@ -1,6 +1,8 @@
 package adapters
 
 import (
+	"context"
+	"fmt"
 	"sort"
 	"strings"
 	"sync"
@@ -8,7 +10,41 @@ import (
 	"github.com/JhnFrankz/upp/internal/catalog"
 	"github.com/JhnFrankz/upp/internal/config"
 	"github.com/JhnFrankz/upp/internal/platform"
+	"github.com/JhnFrankz/upp/internal/security"
 )
+
+// unavailableManagerAdapter fails closed when a custom tool declares a known
+// package manager that is disabled in config or unavailable on the host OS,
+// ensuring the raw inert custom.Command is never executed as a fallback.
+type unavailableManagerAdapter struct {
+	id      string
+	trusted bool
+	reason  string
+}
+
+func (u *unavailableManagerAdapter) Name() string { return u.id }
+func (u *unavailableManagerAdapter) Detect() bool { return true }
+func (u *unavailableManagerAdapter) Check(context.Context) (UpdateInfo, error) {
+	return UpdateInfo{}, fmt.Errorf("%s: %s", u.id, u.reason)
+}
+func (u *unavailableManagerAdapter) Update(context.Context, bool) (Result, error) {
+	err := fmt.Errorf("%s: %s", u.id, u.reason)
+	return Result{Success: false, Error: err}, err
+}
+func (u *unavailableManagerAdapter) Info() ToolInfo {
+	trust := security.TrustCustomUntrusted
+	if u.trusted {
+		trust = security.TrustCustomTrusted
+	}
+	return ToolInfo{
+		ID:           u.id,
+		Name:         u.id,
+		Platforms:    platformsAll,
+		Trust:        trust,
+		UpdatePolicy: PolicyGated,
+		Kind:         KindTool,
+	}
+}
 
 // Provider defines the interface for querying platform-specific official or built-in adapters.
 type Provider interface {
@@ -132,7 +168,7 @@ func resolveAdaptersWithProvider(cfg *config.Config, osName string, provider Pro
 			}
 
 			var managerArgs []Adapter
-			if custom.Manager != "" {
+			if custom.Manager != "" && catalog.IsManager(custom.Manager) {
 				mgrKey := strings.ToLower(custom.Manager)
 				managerDisabled := false
 				if cfg.Tools != nil {
@@ -144,24 +180,44 @@ func resolveAdaptersWithProvider(cfg *config.Config, osName string, provider Pro
 						}
 					}
 				}
-				if !managerDisabled && provider != nil {
+				if managerDisabled {
+					source = append(source, &unavailableManagerAdapter{
+						id:      id,
+						trusted: custom.Trusted,
+						reason:  fmt.Sprintf("manager %q is disabled in configuration", mgrKey),
+					})
+					continue
+				}
+				if provider != nil {
 					mgr := provider.AdapterByName(mgrKey)
 					if mgr == nil && mgrKey != custom.Manager {
 						mgr = provider.AdapterByName(custom.Manager)
 					}
-					if mgr != nil && mgr.Info().Kind == KindManager && (mgr.Info().SupportsPlatform(canonOS) || mgr.Info().SupportsPlatform(osName)) {
-						if cfg.Tools != nil {
-							if toolCfg, exists := cfg.Tools[mgr.Info().ID]; exists && !toolCfg.Enabled {
-								managerDisabled = true
-							}
-							if toolCfg, exists := cfg.Tools[mgr.Name()]; exists && !toolCfg.Enabled {
-								managerDisabled = true
-							}
+					if mgr == nil || mgr.Info().Kind != KindManager || (!mgr.Info().SupportsPlatform(canonOS) && !mgr.Info().SupportsPlatform(osName)) {
+						source = append(source, &unavailableManagerAdapter{
+							id:      id,
+							trusted: custom.Trusted,
+							reason:  fmt.Sprintf("manager %q is not available on %s", mgrKey, osName),
+						})
+						continue
+					}
+					if cfg.Tools != nil {
+						if toolCfg, exists := cfg.Tools[mgr.Info().ID]; exists && !toolCfg.Enabled {
+							managerDisabled = true
 						}
-						if !managerDisabled {
-							managerArgs = append(managerArgs, mgr)
+						if toolCfg, exists := cfg.Tools[mgr.Name()]; exists && !toolCfg.Enabled {
+							managerDisabled = true
 						}
 					}
+					if managerDisabled {
+						source = append(source, &unavailableManagerAdapter{
+							id:      id,
+							trusted: custom.Trusted,
+							reason:  fmt.Sprintf("manager %q is disabled in configuration", mgrKey),
+						})
+						continue
+					}
+					managerArgs = append(managerArgs, mgr)
 				}
 			}
 

@@ -190,6 +190,10 @@ func Load() (*Config, []string, error) {
 		return nil, nil, fmt.Errorf("invalid TOML in %s: %w", path, err)
 	}
 
+	if err := normalizeConfigKeys(cfg); err != nil {
+		return nil, nil, err
+	}
+
 	warnings, err := Validate(cfg)
 	if err != nil {
 		return nil, nil, err
@@ -201,6 +205,51 @@ func Load() (*Config, []string, error) {
 	ApplyDefaults(cfg)
 
 	return cfg, warnings, nil
+}
+
+// normalizeConfigKeys canonicalizes cfg.Tools and cfg.Custom keys to lowercase
+// and rejects colliding sections (e.g. [tools.apt] and [tools.APT]).
+func normalizeConfigKeys(cfg *Config) error {
+	if cfg == nil {
+		return nil
+	}
+	if len(cfg.Tools) > 0 {
+		keys := make([]string, 0, len(cfg.Tools))
+		for k := range cfg.Tools {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		normTools := make(map[string]ToolConfig, len(cfg.Tools))
+		seen := make(map[string]string, len(cfg.Tools))
+		for _, k := range keys {
+			lower := strings.ToLower(k)
+			if prev, exists := seen[lower]; exists {
+				return fmt.Errorf("tool %q conflicts with %q (case-insensitive duplicate ID)", k, prev)
+			}
+			seen[lower] = k
+			normTools[lower] = cfg.Tools[k]
+		}
+		cfg.Tools = normTools
+	}
+	if len(cfg.Custom) > 0 {
+		keys := make([]string, 0, len(cfg.Custom))
+		for k := range cfg.Custom {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		normCustom := make(map[string]CustomTool, len(cfg.Custom))
+		seen := make(map[string]string, len(cfg.Custom))
+		for _, k := range keys {
+			lower := strings.ToLower(k)
+			if prev, exists := seen[lower]; exists {
+				return fmt.Errorf("custom tool %q conflicts with %q (case-insensitive duplicate ID)", k, prev)
+			}
+			seen[lower] = k
+			normCustom[lower] = cfg.Custom[k]
+		}
+		cfg.Custom = normCustom
+	}
+	return nil
 }
 
 // Save writes the config to disk atomically, creating directories as needed.
@@ -268,9 +317,34 @@ func Validate(cfg *Config) ([]string, error) {
 		return nil, fmt.Errorf("config version must be >= 1, got %d", cfg.Version)
 	}
 
+	// Check for case-insensitive duplicate [tools.*] keys without mutating cfg.
+	toolIDs := make([]string, 0, len(cfg.Tools))
+	for id := range cfg.Tools {
+		toolIDs = append(toolIDs, id)
+	}
+	sort.Strings(toolIDs)
+	seenTools := make(map[string]string, len(toolIDs))
+	for _, id := range toolIDs {
+		lower := strings.ToLower(id)
+		if prev, exists := seenTools[lower]; exists {
+			return nil, fmt.Errorf("tool %q conflicts with %q (case-insensitive duplicate ID)", id, prev)
+		}
+		seenTools[lower] = id
+	}
+
+	// Build a lowercase lookup for custom tools so mixed-case references validate.
+	customByLower := make(map[string]CustomTool, len(cfg.Custom))
+	for id, custom := range cfg.Custom {
+		lower := strings.ToLower(id)
+		if _, exists := customByLower[lower]; !exists {
+			customByLower[lower] = custom
+		}
+	}
+
 	// Validate tools reference official catalog where possible
-	for id, tool := range cfg.Tools {
-		if tool.Enabled && !catalog.IsOfficial(id) && cfg.Custom[id].Command == "" {
+	for _, id := range toolIDs {
+		tool := cfg.Tools[id]
+		if tool.Enabled && !catalog.IsOfficial(id) && customByLower[strings.ToLower(id)].Command == "" {
 			return nil, fmt.Errorf("tool %q is enabled but not official and has no custom command", id)
 		}
 	}

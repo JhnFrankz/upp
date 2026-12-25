@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"reflect"
 	"testing"
 
@@ -520,12 +521,11 @@ func TestResolve_EdgeCases(t *testing.T) {
 		if len(resolvedLinux) != 1 {
 			t.Fatalf("len(resolvedLinux) = %d, want 1", len(resolvedLinux))
 		}
-		caLinux, ok := resolvedLinux[0].(*adapters.CustomAdapter)
-		if !ok {
-			t.Fatalf("expected *adapters.CustomAdapter, got %T", resolvedLinux[0])
+		if _, err := resolvedLinux[0].Check(context.Background()); err == nil {
+			t.Errorf("expected Check on Linux to fail closed when scoop is Windows-only")
 		}
-		if caLinux.ManagerAdapter() != nil {
-			t.Errorf("expected nil ManagerAdapter on Linux for scoop, got %v", caLinux.ManagerAdapter())
+		if res, err := resolvedLinux[0].Update(context.Background(), false); err == nil || res.Success {
+			t.Errorf("expected Update on Linux to fail closed when scoop is Windows-only, got (%+v, %v)", res, err)
 		}
 
 		// On Windows, scoop is supported, so tool-scoop SHOULD have scoop as manager
@@ -567,12 +567,11 @@ func TestResolve_EdgeCases(t *testing.T) {
 		if len(resolvedWin) != 1 {
 			t.Fatalf("len(resolvedWin) = %d, want 1", len(resolvedWin))
 		}
-		caWin, ok := resolvedWin[0].(*adapters.CustomAdapter)
-		if !ok {
-			t.Fatalf("expected *adapters.CustomAdapter, got %T", resolvedWin[0])
+		if _, err := resolvedWin[0].Check(context.Background()); err == nil {
+			t.Errorf("expected Check to fail closed when manager is disabled in config")
 		}
-		if caWin.ManagerAdapter() != nil {
-			t.Errorf("expected nil ManagerAdapter when manager is disabled in config, got %v", caWin.ManagerAdapter())
+		if res, err := resolvedWin[0].Update(context.Background(), false); err == nil || res.Success {
+			t.Errorf("expected Update to fail closed when manager is disabled in config, got (%+v, %v)", res, err)
 		}
 	})
 }

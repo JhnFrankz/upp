@@ -101,6 +101,13 @@ func runSelfUpdate(ctx context.Context, gf *GlobalFlags, version string, deps se
 		return fmt.Errorf("%w; run upp self-update interactively to confirm", selfupdate.ErrDeniedCI)
 	}
 
+	// Confirmation gate (design D8): TTY only. Fail before acquiring the
+	// lock or downloading the release archive so non-TTY invocations never
+	// waste bandwidth or hold the process lock.
+	if !deps.isTTY() {
+		return fmt.Errorf("%w; run upp self-update in a terminal", selfupdate.ErrNotTTY)
+	}
+
 	current, err := selfupdate.Parse(version)
 	if err != nil {
 		return fmt.Errorf("cannot parse current version %q: %w", version, err)
@@ -140,8 +147,8 @@ func runSelfUpdate(ctx context.Context, gf *GlobalFlags, version string, deps se
 		r.SelfUpdateUpToDate(formatVersion(current))
 		return nil
 	case errors.Is(err, selfupdate.ErrUnsupportedPlatform):
-		// Windows (and any other unmapped platform): clear
-		// not-supported-yet refusal, nothing modified (spec R7).
+		// Unmapped platform: clear not-supported-yet refusal, nothing
+		// modified (spec R7).
 		return err
 	case err != nil:
 		// Network failures, checksum mismatches, etc.: propagate with
@@ -158,12 +165,6 @@ func runSelfUpdate(ctx context.Context, gf *GlobalFlags, version string, deps se
 	target, err := filepath.EvalSymlinks(execPath)
 	if err != nil {
 		return fmt.Errorf("cannot resolve binary path %s: %w", execPath, err)
-	}
-
-	// Confirmation gate (design D8): TTY only. Non-TTY stdin never
-	// hangs, never auto-proceeds, never silently skips.
-	if !deps.isTTY() {
-		return fmt.Errorf("%w; run upp self-update in a terminal", selfupdate.ErrNotTTY)
 	}
 
 	confirmed, err := confirmReplaceCtx(ctx, r, deps.stdin, formatVersion(current), rel.Tag, target)
