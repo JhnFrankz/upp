@@ -28,7 +28,7 @@ The engine package MUST NOT import presentation packages (`internal/output`), co
 The engine MUST define and operate on pure domain models representing tool states, execution outcomes, progress notifications, and update plans, decoupled from terminal presentation primitives.
 
 The engine MUST define the following domain types:
-- `CheckStatus`: typed enumeration with distinct values `StatusAvailable`, `StatusCurrent`, `StatusSkipped`, and `StatusFailed`.
+- `CheckStatus`: typed enumeration with distinct values `StatusUnknown`, `StatusAvailable`, `StatusCurrent`, `StatusSkipped`, and `StatusFailed`.
 - `CheckOutcome`: domain struct encapsulating tool check state:
   - `ToolID string`
   - `ToolName string`
@@ -38,20 +38,17 @@ The engine MUST define the following domain types:
   - `UpdateAvailable bool`
   - `Err error`
   - `Stderr string`
-  - `RawUpdateInfo adapters.UpdateInfo`
 - `CheckProgress`: progress notification struct:
   - `Index int`
   - `Total int`
   - `Outcome CheckOutcome`
 - `Filter`: query criteria struct:
   - `Only []string`
-  - `All bool`
 - `PlannedUpdate`: action item struct for pending updates:
   - `ToolID string`
   - `ToolName string`
   - `ManagerID string`
   - `PackageName string`
-  - `UpdatePolicy adapters.UpdatePolicy`
   - `CurrentVersion string`
   - `LatestVersion string`
   - `RiskCommand string`
@@ -145,7 +142,7 @@ Planning MUST evaluate outcomes and apply update policies as follows:
    - For standalone tools declaring `PolicyAlwaysUpdate` (e.g., brew, bun, opencode, winget, scoop): the tool MUST be added to `UpdatePlan.Updates` unconditionally, regardless of whether `UpdateAvailable` is true or false.
    - For owned tools (e.g., gh, docker, go, or custom tools declaring a manager): the tool MUST inherit the effective `UpdatePolicy` of its resolved owning manager adapter. The owned tool's declared `UpdatePolicy` MUST be inert.
 3. **Planned Action Formulation**:
-   - Each item in `UpdatePlan.Updates` MUST be represented as a `PlannedUpdate` containing `ToolID`, `ToolName`, `ManagerID` (empty if standalone), `PackageName` (empty if standalone), effective `UpdatePolicy`, `CurrentVersion`, `LatestVersion`, `RiskCommand`, `Privileges`, and `Trust`.
+   - Each item in `UpdatePlan.Updates` MUST be represented as a `PlannedUpdate` containing `ToolID`, `ToolName`, `ManagerID` (empty if standalone), `PackageName` (empty if standalone), `CurrentVersion`, `LatestVersion`, `RiskCommand`, `Privileges`, and `Trust`.
 
 | Scenario | GIVEN | WHEN | THEN |
 |----------|-------|------|------|

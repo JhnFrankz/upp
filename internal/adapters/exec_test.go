@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -180,5 +181,68 @@ func waitForGroupKillMarkerGone(t *testing.T, marker string) {
 			return
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestMergeEnv(t *testing.T) {
+	tests := []struct {
+		name      string
+		base      []string
+		overrides []string
+		want      []string
+	}{
+		{
+			name:      "empty overrides returns base copy",
+			base:      []string{"FOO=1", "BAR=2"},
+			overrides: nil,
+			want:      []string{"FOO=1", "BAR=2"},
+		},
+		{
+			name:      "replaces existing key and appends new key",
+			base:      []string{"LC_ALL=en_US.UTF-8", "PATH=/usr/bin"},
+			overrides: []string{"LC_ALL=C", "HOMEBREW_NO_AUTO_UPDATE=1"},
+			want:      []string{"PATH=/usr/bin", "LC_ALL=C", "HOMEBREW_NO_AUTO_UPDATE=1"},
+		},
+		{
+			name:      "empty base receives overrides",
+			base:      nil,
+			overrides: []string{"A=1"},
+			want:      []string{"A=1"},
+		},
+		{
+			name:      "case sensitive key match preserves distinct case",
+			base:      []string{"foo=1"},
+			overrides: []string{"FOO=2"},
+			want:      []string{"foo=1", "FOO=2"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := mergeEnv(tt.base, tt.overrides)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("mergeEnv(%v, %v) = %v, want %v", tt.base, tt.overrides, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestExecArgsWithTimeoutForOSEnv(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("sh env check skipped on windows")
+	}
+
+	stdout, _, err := ExecArgsWithTimeoutForOSEnv(
+		context.Background(),
+		runtime.GOOS,
+		5*time.Second,
+		[]string{"UPP_TEST_ENV=injected-value"},
+		"sh", "-c", "printf %s \"$UPP_TEST_ENV\"",
+	)
+	if err != nil {
+		t.Fatalf("ExecArgsWithTimeoutForOSEnv() error = %v", err)
+	}
+	if stdout != "injected-value" {
+		t.Errorf("stdout = %q, want %q", stdout, "injected-value")
 	}
 }

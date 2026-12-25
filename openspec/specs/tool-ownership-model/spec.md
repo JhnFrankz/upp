@@ -16,9 +16,9 @@ Every tool adapter MUST declare its owning manager per platform through `ToolInf
 |------|-------|-------|---------|
 | gh | apt / pacman | brew | winget |
 | docker | apt / pacman | brew | winget |
-| go | (none) | brew | winget |
+| go | apt (`golang-go`) / pacman (`go`) for `/usr/bin`/`/bin` installs; standalone manual swap for `/usr/local/go` | brew | winget |
 
-Manager adapters (apt, brew, pacman, winget, scoop) MUST declare `KindManager`. Tools with no resolving owner on a platform (nvm, npm, pnpm, bun, opencode, go-on-Linux) MUST remain standalone (`KindTool`, no `Manager` entry).
+Manager adapters (apt, brew, pacman, winget, scoop) MUST declare `KindManager`. Tools with no resolving owner on a platform (nvm, npm, pnpm, bun, opencode, and manual `/usr/local/go` on Linux) MUST remain standalone (`KindTool`, no `Manager` entry).
 
 | Scenario | GIVEN | WHEN | THEN |
 |----------|-------|------|------|
@@ -58,7 +58,7 @@ Given an owned tool (`gh`, `docker`, `go`, or custom tool declaring `manager`) a
 | docker delegates on Linux (pacman) | Platform Linux, docker enabled, owned by pacman | `docker.Update()` | Delegates to `pacman.(PackageUpdater).UpdatePackage("docker")` with package name `docker` |
 | docker delegates on macOS | Platform macOS, docker enabled, owned by brew | `docker.Update()` | Delegates to `brew.(PackageUpdater).UpdatePackage("docker")` with formula `docker` |
 | docker delegates on Windows | Platform Windows, docker enabled, owned by winget | `docker.Update()` | Delegates to `winget.(PackageUpdater).UpdatePackage("Docker.DockerDesktop")` with package ID `Docker.DockerDesktop` |
-| go delegates on macOS | Platform macOS, go enabled, owned by brew | `go.Update()` | Delegates to `brew.(PackageUpdater).UpdatePackage("golang")` with formula `golang` |
+| go delegates on macOS | Platform macOS, go enabled, owned by brew | `go.Update()` | Delegates to `brew.(PackageUpdater).UpdatePackage("go")` with formula `go` |
 | go standalone on Linux | Platform Linux, go enabled (no owner on Linux) | `go.Update()` | Uses native Go adapter update path without manager delegation |
 | PackageUpdater interface assertion | Owned tool resolved to manager adapter | `tool.Update()` | Asserts manager implements `PackageUpdater` and executes `UpdatePackage(pkg)`, returning error if assertion fails or update errors |
 | pacman implements PackageUpdater | Custom tool configured with `manager = "pacman"` and package `ripgrep` | `tool.Update()` | Asserts pacman implements `PackageUpdater` and delegates to `pacman.UpdatePackage("ripgrep")` |

@@ -47,12 +47,12 @@ Following confirmed execution or when `-y`/`--yes` is supplied, `upp uninstall` 
 - For regular files (binary and backups), `os.Remove` MUST be used.
 - For directories (configuration and cache), `os.RemoveAll` MUST be used.
 - If all targets are removed successfully, the command MUST exit with status 0.
-- If any target cannot be unlinked due to permission errors (e.g. system binary in `/usr/local/bin`), the command MUST emit a warning with the manual command (e.g. `sudo rm -rf <path>`) and return exit code 1.
+- If any target cannot be unlinked due to permission errors (e.g. system binary in `/usr/local/bin`), the command MUST emit a warning with the manual command (`sudo rm -f <file>` for binaries/backups, `sudo rm -rf <dir>` for directories) and return exit code 1.
 
 | Scenario | GIVEN | WHEN | THEN |
 |----------|-------|------|------|
 | Full user-space install | All targets owned by user | `upp uninstall` | Deletes binary, backups, config, and cache; exits 0 |
-| Root-owned binary | Binary in `/usr/local/bin` (root), config in user home | `upp uninstall` | Deletes user config and cache, warns about `/usr/local/bin/upp` with `sudo rm -rf` command, exits 1 |
+| Root-owned binary | Binary in `/usr/local/bin` (root), config in user home | `upp uninstall` | Deletes user config and cache, warns about `/usr/local/bin/upp` with `sudo rm -f` command, exits 1 |
 | Missing files | Config directory already deleted | `upp uninstall` | Deletes existing targets, skips non-existent ones gracefully, exits 0 |
 
 ### Requirement: Simulation Mode (`--dry-run`)

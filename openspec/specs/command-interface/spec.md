@@ -64,6 +64,11 @@ Filtering rules for `--only`:
 - Tool names are case-insensitive
 - `--only` does NOT override the config — it filters the active tool set
 
+Config key handling:
+- `config.Load()` canonicalizes `[tools.*]` and `[custom.*]` keys to lowercase and fails on case-insensitive duplicate sections.
+
+`upp doctor` supports `--no-network` to skip upstream HTTPS connectivity checks.
+
 | Scenario | GIVEN | WHEN | THEN |
 |----------|-------|------|------|
 | `--quiet` | Update running | Flag passed | Fewer status lines, summary shown |

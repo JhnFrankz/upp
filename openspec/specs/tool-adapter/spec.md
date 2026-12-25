@@ -20,13 +20,13 @@ Every adapter MUST implement five core operations:
 
 Every manager adapter MUST declare its real update commands — the manager self-update command and the per-package update command — including any privilege elevation, and MUST declare the privileges each command requires. The pacman adapter MUST declare `Privileges: ["sudo"]`. Plan metadata consumed by the confirmation gate and transparency display (`RiskCommand`, plan privileges) MUST be derived from these declarations and MUST byte-equal the command actually executed; the system MUST NOT synthesize plan commands from templates (e.g. `<manager> upgrade <pkg>`). A custom tool whose update delegates to its manager MUST inherit the manager's real declared command and privileges as its own for confirmation and display.
 
-Every standalone official tool adapter — one with no resolving owner on the platform where its own update path runs — MUST likewise declare its real update command in `ToolInfo.Command`, so its plan row's `RiskCommand` byte-equals what executes. Without the declaration the plan falls back to a synthesized `"<toolName> update"`, which is both wrong and, for a tool whose displayed name is not its executable name, not a runnable command at all (e.g. `OpenCode update` for opencode's `curl -fsSL https://opencode.ai/install | bash`). The synthesized fallback remains only for adapters that genuinely declare nothing.
+Every standalone official tool adapter — one with no resolving owner on the platform where its own update path runs — MUST likewise declare its real update command in `ToolInfo.Command`, so its plan row's `RiskCommand` byte-equals what executes. Without the declaration the plan falls back to a synthesized `"<toolName> update"`, which is both wrong and, for a tool whose displayed name is not its executable name, not a runnable command at all. The synthesized fallback remains only for adapters that genuinely declare nothing.
 
 | Scenario | GIVEN | WHEN | THEN |
 |----------|-------|------|------|
 | Standalone declares its command | npm, pnpm, bun, uv, nvm, opencode, go-on-Linux | Plan row built | `RiskCommand` byte-equals the command `Update()` executes |
 | No synthesis for official tools | any standalone official adapter | Plan row built | `RiskCommand` is never `"<toolName> update"` |
-| Risky declaration is visible to the gate | opencode (`curl -fsSL … \| bash`) | Plan row built | `RiskCommand` is the installer command, classified RiskHigh |
+| opencode command declaration | opencode (`opencode update`) | Plan row built | `RiskCommand` is `opencode update`, classified RiskLow |
 | Manager-only surface unchanged | apt, brew, winget, scoop, pacman | `Info()` inspected | `Command` stays empty; the manager surface is `SelfUpdateCommand` / `PackageUpdateCommand` |
 
 (Previously: adapters had no declared real-update-command surface; the engine synthesized plan commands (`UpdateCmdName`, e.g. `<manager> upgrade <pkg>`), which diverged from execution for pacman (`sudo pacman -S --noconfirm <pkg>` executed, sudo-free string planned) and for custom manager-delegated tools.)
@@ -61,7 +61,7 @@ The `uv` adapter MUST be registered as an official tool adapter across Linux, ma
 | apt | `sudo apt install -y --only-upgrade apt` | N/A | N/A |
 | brew | `brew update` | `brew update` | N/A |
 | pacman | `sudo pacman -S --noconfirm pacman` | N/A | N/A |
-| winget | N/A | N/A | `winget upgrade winget` |
+| winget | N/A | N/A | `winget upgrade --id Microsoft.AppInstaller --exact --accept-source-agreements --accept-package-agreements --disable-interactivity` |
 | scoop | N/A | N/A | `scoop update scoop` |
 | nvm | `nvm install --lts --default` | `nvm install --lts --default` | N/A |
 | npm | `npm update -g` | `npm update -g` | `npm update -g` |
@@ -95,13 +95,13 @@ Every owned tool adapter (gh, docker, go) MUST declare, per platform, the packag
 |------|-------|-------|---------|
 | gh | `gh` | `gh` | `GitHub.cli` |
 | docker | `docker-ce` | `docker` | `Docker.DockerDesktop` |
-| go | manual binary replace (or apt/pacman) | `golang` | `GoLang.Go` |
+| go | manual binary replace (`sudo sh -c <go-linux-atomic-swap> _ <staged-dir> <local-stage> <has-target>`) or apt (`golang-go`)/pacman (`go`) for `/usr/bin`/`/bin` installs | `go` | `GoLang.Go` |
 
 | Scenario | GIVEN | WHEN | THEN |
 |----------|-------|------|------|
 | docker on apt | Platform Linux, docker owned by apt | package resolved | Package = `docker-ce` |
 | docker on winget | Platform Windows, docker owned by winget | package resolved | Package = `Docker.DockerDesktop` |
-| go on brew | Platform macOS, go owned by brew | package resolved | Package = `golang` |
+| go on brew | Platform macOS, go owned by brew | package resolved | Package = `go` |
 | gh on apt | Platform Linux, gh owned by apt | package resolved | Package = `gh` |
 | gh on winget | Platform Windows, gh owned by winget | package resolved | Package = `GitHub.cli` |
 
@@ -132,7 +132,7 @@ Adapters MUST NOT abort the entire update run on individual tool failure. The or
 
 ### Requirement: Version Comparison
 
-Adapters MUST return semver-compatible version strings when available. Adapters SHOULD normalize version formats across platforms. The nvm adapter MUST determine update availability by semantic version comparison (leading `v` prefix tolerated), not string inequality: current > latest MUST report `update_available=false` (no downgrade); when either version cannot be parsed as semver, nvm MUST NOT report an update based on string inequality alone and reports unknown (`update_available=false`) without error. The pacman adapter SHOULD utilize `vercmp` when available on PATH to compare Arch package versions (accounting for epochs and package releases); if `vercmp` is unavailable, the pacman adapter MUST fall back to string inequality. Other adapters (apt, npm, pnpm, and non-semver official tools) use their own detection contract; the general semver-comparison rule is scoped to the nvm adapter.
+Adapters MUST return semver-compatible version strings when available. Adapters SHOULD normalize version formats across platforms. The nvm adapter MUST determine update availability by semantic version comparison (leading `v` prefix tolerated), not string inequality: current > latest MUST report `update_available=false` (no downgrade); when either version cannot be parsed as semver, nvm MUST NOT report an update based on string inequality alone and reports unknown (`update_available=false`) without error. The `apt` adapter SHOULD use `dpkg --compare-versions <current> lt <latest>` when `dpkg` is available on PATH (falling back to string inequality only when `dpkg` is absent) and propagate non-`1` execution errors. The `pacman` adapter SHOULD utilize `vercmp` when available on PATH to compare Arch package versions (accounting for epochs and package releases), propagating execution errors and falling back to string inequality only when `vercmp` is unavailable. Other adapters (npm, pnpm, and non-semver official tools) use their own detection contract; the general semver-comparison rule is scoped to the `nvm` adapter.
 (Previously: the requirement stated that all adapters determine update availability by semantic version comparison; in practice only the nvm adapter implements it, so the general wording is narrowed to the nvm adapter.)
 
 | Scenario | GIVEN | WHEN | THEN |
@@ -149,7 +149,7 @@ Adapters MUST return semver-compatible version strings when available. Adapters 
 
 ### Requirement: Update Gating
 
-Every adapter MUST declare an `UpdatePolicy` (`PolicyGated` or `PolicyAlwaysUpdate`), and the system MUST gate updates on that declaration, not on a CLI-side ID list. The system MUST run `update()` for an adapter declaring `PolicyGated` (apt, pacman, npm, pnpm, nvm, uv) only when that adapter's `check()` reported `update_available=true`. Adapters declaring `PolicyAlwaysUpdate` MUST always run their update when requested, regardless of `check()` result: official adapters without detection (brew, bun, opencode) and custom adapters report `update_available=false` by design, while winget and scoop report real self-update availability by design. An owned tool (gh, docker, go) MUST NOT be gated independently: its update delegates to its owning manager, and the manager's `UpdatePolicy` governs whether the delegated update runs; the owned tool's own `UpdatePolicy` MUST NOT apply to the delegated path. For a manager-group bulk update, the manager's `UpdatePolicy` gates the GROUP's availability (not the manager's own self-only row): a `PolicyGated` manager runs its group update only when any owned package reports availability; a `PolicyAlwaysUpdate` manager runs its group update when requested. When a `PolicyGated` adapter's `check()` fails, the system MUST report the failure for that adapter as a structured error per Adapter Error Handling and MUST NOT treat the failed check as `update_available=false` nor report the adapter as current.
+Every adapter MUST declare an `UpdatePolicy` (`PolicyGated` or `PolicyAlwaysUpdate`), and the system MUST gate updates on that declaration, not on a CLI-side ID list. The system MUST run `update()` for an adapter declaring `PolicyGated` (apt, pacman, npm, pnpm, nvm, uv) only when that adapter's `check()` reported `update_available=true`. Adapters declaring `PolicyAlwaysUpdate` MUST always run their update when requested, regardless of `check()` result: official adapters without self-update detection (`brew`, `bun`) and custom adapters without a `check_cmd` report `update_available=false` by design, while `winget`, `scoop`, and `opencode` (live GitHub release redirect HEAD check + semver comparison) report real update availability. An owned tool (gh, docker, go) MUST NOT be gated independently: its update delegates to its owning manager, and the manager's `UpdatePolicy` governs whether the delegated update runs; the owned tool's own `UpdatePolicy` MUST NOT apply to the delegated path. For a manager-group bulk update, the manager's `UpdatePolicy` gates the GROUP's availability (not the manager's own self-only row): a `PolicyGated` manager runs its group update only when any owned package reports availability; a `PolicyAlwaysUpdate` manager runs its group update when requested. When a `PolicyGated` adapter's `check()` fails, the system MUST report the failure for that adapter as a structured error per Adapter Error Handling and MUST NOT treat the failed check as `update_available=false` nor report the adapter as current.
 
 | Scenario | GIVEN | WHEN | THEN |
 |----------|-------|------|------|
@@ -176,7 +176,7 @@ The brew, apt, pacman, winget, and scoop adapters MUST implement self-only seman
 | brew | `brew --version`; current-only (`Latest=Current`, `UpdateAvailable=false`) | `brew update` ONLY; MUST NOT run `brew upgrade brew` (adapter comment documents portable-ruby footgun); `brew update` is mutating (git fetch) and MUST NOT run inside `check()` | AlwaysUpdate |
 | apt | `apt-cache policy apt` — Installed vs Candidate, real availability, no root | `sudo apt install -y --only-upgrade apt`; MUST NOT run `apt upgrade`; row means "apt package stale" (distro-managed, often intentional) | Gated |
 | pacman | `pacman -Q pacman` installed vs `pacman -Si pacman` candidate — real availability, no root | `sudo pacman -S --noconfirm pacman`; MUST NOT run `pacman -Syu` or `pacman -Sy`; row means "pacman package stale" | Gated |
-| winget | `winget --version` + parse `winget upgrade` (no args) for winget's own row; requires winget 1.6+ (older: availability unavailable gracefully, no error); version extraction MUST tolerate leading-v 4-part (`v1.8.x`) | `winget upgrade winget` (equiv. `Microsoft.AppInstaller`) | AlwaysUpdate |
+| winget | `winget --version` + parse `winget upgrade` (no args) for winget's own row; requires winget 1.6+ (older: availability unavailable gracefully, no error); version extraction MUST tolerate leading-v 4-part (`v1.8.x`) | `winget upgrade --id Microsoft.AppInstaller --exact --accept-source-agreements --accept-package-agreements --disable-interactivity` | AlwaysUpdate |
 | scoop | `scoop status` own row (or `scoop --version`) | `scoop update scoop` | AlwaysUpdate |
 
 | Scenario | GIVEN | WHEN | THEN |
