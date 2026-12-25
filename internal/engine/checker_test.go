@@ -353,13 +353,18 @@ func TestEngine_PrepareCheckAdaptersMethod(t *testing.T) {
 		t.Errorf("expected package 'gh', got %q", oca.pkg)
 	}
 
-	// Test hermeticity: when manager is NOT in allAdapters, tool must NOT be wrapped
-	unwrappedHermetic := PrepareCheckAdapters([]adapters.Adapter{tool}, platform.OSLinux, []adapters.Adapter{tool})
-	if len(unwrappedHermetic) != 1 {
-		t.Fatalf("expected 1 adapter, got %d", len(unwrappedHermetic))
+	// Test fail-closed: when manager is NOT in explicit allAdapters, official tool is
+	// wrapped in disabledManagerAdapter so Check fails explicitly instead of resurrecting
+	// the disabled manager from the global registry (F-01).
+	wrappedDisabled := PrepareCheckAdapters([]adapters.Adapter{tool}, platform.OSLinux, []adapters.Adapter{tool})
+	if len(wrappedDisabled) != 1 {
+		t.Fatalf("expected 1 adapter, got %d", len(wrappedDisabled))
 	}
-	if _, isWrapped := unwrappedHermetic[0].(*ownedCheckerAdapter); isWrapped {
-		t.Errorf("expected tool not to be wrapped when manager is missing from allAdapters")
+	if _, isDisabled := wrappedDisabled[0].(*disabledManagerAdapter); !isDisabled {
+		t.Errorf("expected *disabledManagerAdapter when manager is missing from allAdapters, got %T", wrappedDisabled[0])
+	}
+	if _, cerr := wrappedDisabled[0].Check(context.Background()); cerr == nil {
+		t.Errorf("expected disabledManagerAdapter.Check to fail closed with an error")
 	}
 
 	// Test default without explicit allAdapters: resolves tools and wraps

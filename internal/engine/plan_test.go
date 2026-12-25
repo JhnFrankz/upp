@@ -1277,25 +1277,25 @@ func TestPlan_WithAdaptersHermeticity(t *testing.T) {
 		t.Errorf("expected PackageName %q from default official catalog, got %q", expectedPkg, upDefault.PackageName)
 	}
 
-	// Case 3: When WithAdapters contains an adapter that declares an official manager,
-	// but that manager is NOT in the injected slice, Plan must NOT resolve the manager
-	// from the global official catalog.
+	// Case 3: When WithAdapters contains an official delegated adapter that declares
+	// a manager, but that manager is NOT in the injected slice, Plan must fail closed
+	// (StatusFailed) and MUST NOT fall back to the global registry or schedule an
+	// unprompted standalone update (F-01).
 	ghOfficial := official.AdapterByName("gh")
 	engGhOnly := New(&config.Config{}, platform.OSLinux, WithAdapters([]adapters.Adapter{ghOfficial}))
 	planGhOnly, err := engGhOnly.Plan(outcomes, Filter{})
 	if err != nil {
 		t.Fatalf("engGhOnly.Plan error: %v", err)
 	}
-	if len(planGhOnly.Updates) != 1 {
-		t.Fatalf("expected 1 update, got %d", len(planGhOnly.Updates))
+	if len(planGhOnly.Updates) != 0 {
+		t.Fatalf("expected 0 updates when manager is not in WithAdapters, got %d: %+v", len(planGhOnly.Updates), planGhOnly.Updates)
 	}
-	upGhOnly := planGhOnly.Updates[0]
-	if upGhOnly.ManagerID != "" {
-		t.Errorf("expected empty ManagerID when manager is not in WithAdapters, got %q (bypassed injected adapters)", upGhOnly.ManagerID)
+	if len(planGhOnly.Failed) != 1 || planGhOnly.Failed[0].Status != StatusFailed || planGhOnly.Failed[0].Err == nil {
+		t.Fatalf("expected 1 failed outcome when manager is missing, got %+v", planGhOnly.Failed)
 	}
 
-	// Case 4: When WithAdapters is NOT provided, but a package manager is disabled in config.toml,
-	// Plan must not re-inject disabled managers into idx.
+	// Case 4: When WithAdapters is NOT provided, and a package manager is disabled in config.toml,
+	// Plan must fail closed (StatusFailed) instead of resurrecting the disabled manager (F-01).
 	cfgDisabled := &config.Config{
 		Tools: map[string]config.ToolConfig{
 			expectedMgr: {Enabled: false},
@@ -1306,12 +1306,11 @@ func TestPlan_WithAdaptersHermeticity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("engDisabled.Plan error: %v", err)
 	}
-	if len(planDisabled.Updates) != 1 {
-		t.Fatalf("expected 1 update, got %d", len(planDisabled.Updates))
+	if len(planDisabled.Updates) != 0 {
+		t.Fatalf("expected 0 updates when manager %q is disabled in config, got %d: %+v", expectedMgr, len(planDisabled.Updates), planDisabled.Updates)
 	}
-	upDisabled := planDisabled.Updates[0]
-	if upDisabled.ManagerID != "" {
-		t.Errorf("expected empty ManagerID when manager %q is disabled in config, got %q (re-injected disabled manager)", expectedMgr, upDisabled.ManagerID)
+	if len(planDisabled.Failed) != 1 || planDisabled.Failed[0].Status != StatusFailed || planDisabled.Failed[0].Err == nil {
+		t.Fatalf("expected 1 failed outcome when manager %q is disabled, got %+v", expectedMgr, planDisabled.Failed)
 	}
 }
 
@@ -1444,5 +1443,27 @@ func TestPlan_CustomTool_DisabledManagerIsolation(t *testing.T) {
 	}
 	if planHermetic.Updates[0].ManagerID != "" {
 		t.Errorf("ManagerID = %q, want empty when manager is omitted from WithAdapters", planHermetic.Updates[0].ManagerID)
+	}
+}
+
+func TestBuildAdapterIndex_NonManagerCannotShadowManager(t *testing.T) {
+	apt := official.AdapterByName("apt")
+	fakeShadow := &mockPlanAdapter{
+		info: adapters.ToolInfo{
+			ID:           "APT",
+			Name:         "APT",
+			Kind:         adapters.KindTool,
+			UpdatePolicy: adapters.PolicyAlwaysUpdate,
+		},
+	}
+	gh := official.AdapterByName("gh")
+	idx := buildAdapterIndex([]adapters.Adapter{apt, fakeShadow, gh})
+	if got := idx.find("apt", "apt"); got != apt {
+		t.Fatalf("idx.find(\"apt\") = %v, want official apt (alias must not overwrite exact key)", got)
+	}
+	// Even if only the non-manager shadow exists, resolvingOwnerIndex must reject KindTool.
+	idxOnlyShadow := buildAdapterIndex([]adapters.Adapter{fakeShadow, gh})
+	if owner := resolvingOwnerIndex(gh, gh.Info(), platform.OSLinux, platform.OSLinux, idxOnlyShadow); owner != nil {
+		t.Fatalf("resolvingOwnerIndex returned non-manager %v, want nil", owner)
 	}
 }

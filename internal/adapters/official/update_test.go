@@ -1909,10 +1909,11 @@ func TestUpdateRunsDeclaredCommand(t *testing.T) {
 }
 
 // TestUpdatePackage_StructuredArgumentSecurity asserts that calling UpdatePackage
-// with shell metacharacters passes them as a single literal argument rather than
-// evaluating them via a shell.
+// rejects shell metacharacters via validatePackageName before invoking any
+// subprocess, and passes valid structured package names as a single literal argument.
 func TestUpdatePackage_StructuredArgumentSecurity(t *testing.T) {
-	payload := "my-pkg;touch /tmp/pwn"
+	payload := "my-pkg@1.0+foo"
+	badPayload := "my-pkg;touch /tmp/pwn"
 
 	tests := []struct {
 		name     string
@@ -1982,6 +1983,13 @@ func TestUpdatePackage_StructuredArgumentSecurity(t *testing.T) {
 				t.Fatalf("adapter %T does not implement PackageUpdater", tt.newAdpt())
 			}
 
+			if _, badErr := updater.UpdatePackage(context.Background(), badPayload); badErr == nil {
+				t.Fatalf("expected error for shell metacharacter payload %q", badPayload)
+			}
+			if recordedBin != "" {
+				t.Fatalf("subprocess should NOT have been called for rejected payload %q, got %q", badPayload, recordedBin)
+			}
+
 			_, err := updater.UpdatePackage(context.Background(), payload)
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
@@ -1997,6 +2005,59 @@ func TestUpdatePackage_StructuredArgumentSecurity(t *testing.T) {
 				if recordedArgs[i] != tt.wantArgs[i] {
 					t.Errorf("arg[%d] = %q, want %q", i, recordedArgs[i], tt.wantArgs[i])
 				}
+			}
+		})
+	}
+}
+
+func TestValidatePackageName(t *testing.T) {
+	tests := []struct {
+		pkg     string
+		wantErr bool
+	}{
+		{"apt", false},
+		{"gh", false},
+		{"golang-go", false},
+		{"github-cli", false},
+		{"GitHub.cli", false},
+		{"Docker.DockerDesktop", false},
+		{"GoLang.Go", false},
+		{"libstdc++6", false},
+		{"scope/pkg@1.2", false},
+		{"user:pkg_1", false},
+		{"", true},
+		{"-y", true},
+		{"--all", true},
+		{"pkg-", true},
+		{"*", true},
+		{"foo*", true},
+		{"foo?bar", true},
+		{"%COMSPEC%", true},
+		{"../pkg", true},
+		{"pkg..name", true},
+		{".hidden", true},
+		{"pkg.", true},
+		{"/tmp/evil.deb", true},
+		{"https://evil.test/app.json", true},
+		{"pkg name", true},
+		{"pkg;id", true},
+		{"pkg&whoami", true},
+		{"pkg|cat", true},
+		{"pkg$(id)", true},
+		{"pkg`id`", true},
+		{"pkg>out", true},
+		{"pkg<in", true},
+		{"pkg^x", true},
+		{"pkg\"x", true},
+		{"pkg'x", true},
+		{`pkg\x`, true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.pkg, func(t *testing.T) {
+			err := validatePackageName(tt.pkg)
+			if (err != nil) != tt.wantErr {
+				t.Errorf("validatePackageName(%q) err = %v, wantErr %v", tt.pkg, err, tt.wantErr)
 			}
 		})
 	}

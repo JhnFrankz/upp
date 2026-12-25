@@ -870,3 +870,14 @@ func TestCustomAdapter_ManagerFallback_NonPackageCheckerUpdater(t *testing.T) {
 		t.Errorf("Update(dryRun=true) = %+v, want manager's result", res)
 	}
 }
+
+func TestCustomAdapter_DelegatedClearsInertCommandPrivileges(t *testing.T) {
+	mgr := &fakeNonPackageManager{name: "brew"}
+	ca, err := NewCustomAdapterWithPackage("mytool", "sudo mytool --update", "", "mytool", false, mgr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ca.Info().Privileges) != 0 {
+		t.Errorf("delegated CustomAdapter.Info().Privileges = %v, want empty (inert command must not pollute manager risk)", ca.Info().Privileges)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 
 	"github.com/BurntSushi/toml"
@@ -278,11 +279,17 @@ func Validate(cfg *Config) ([]string, error) {
 	sort.Strings(ids)
 
 	var warnings []string
+	seenLower := make(map[string]string, len(ids))
 	for _, id := range ids {
 		if catalog.IsOfficial(id) {
 			warnings = append(warnings, fmt.Sprintf("custom tool %q conflicts with official tool; official tool takes precedence", id))
 			continue
 		}
+		lower := strings.ToLower(id)
+		if prev, exists := seenLower[lower]; exists {
+			return nil, fmt.Errorf("custom tool %q conflicts with %q (case-insensitive duplicate ID)", id, prev)
+		}
+		seenLower[lower] = id
 		custom := cfg.Custom[id]
 		if custom.Command == "" {
 			return nil, fmt.Errorf("custom tool %q missing required 'command' field", id)

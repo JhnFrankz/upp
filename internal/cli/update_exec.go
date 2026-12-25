@@ -9,6 +9,7 @@ import (
 	"github.com/JhnFrankz/upp/internal/adapters"
 	"github.com/JhnFrankz/upp/internal/engine"
 	"github.com/JhnFrankz/upp/internal/output"
+	"github.com/JhnFrankz/upp/internal/platform"
 	"github.com/JhnFrankz/upp/internal/security"
 )
 
@@ -37,6 +38,33 @@ func (s *UpdateSession) allAdaptersArg() [][]adapters.Adapter {
 		return [][]adapters.Adapter{s.AllAdapters}
 	}
 	return nil
+}
+
+func isCustomAdapter(a adapters.Adapter) bool {
+	if a == nil {
+		return false
+	}
+	inner := adapters.UnwrapAdapter(a)
+	if _, ok := inner.(*adapters.CustomAdapter); ok {
+		return true
+	}
+	if c, ok := inner.(interface{ IsCustom() bool }); ok {
+		return c.IsCustom()
+	}
+	return false
+}
+
+func lookupDeclaredManager(m map[string]string, osName string) string {
+	if len(m) == 0 {
+		return ""
+	}
+	if v := m[osName]; v != "" {
+		return v
+	}
+	if canon, err := platform.NormalizeOS(osName); err == nil && canon != osName {
+		return m[canon]
+	}
+	return ""
 }
 
 // ExecutePlannedUpdate is the single executor shared by the sequential and
@@ -108,9 +136,24 @@ func (s *UpdateSession) ExecutePlannedUpdate(p engine.PlannedUpdate, a adapters.
 		owner := engine.AdapterByID(p.ManagerID, s.allAdaptersArg()...)
 		if updater, ok := owner.(adapters.PackageUpdater); ok {
 			result, updateErr = updater.UpdatePackage(s.Ctx, p.PackageName)
+		} else if s.AllAdapters != nil && !isCustomAdapter(a) {
+			return output.ToolResult{
+				Name:   p.ToolName,
+				Status: output.StatusFailed,
+				Error:  fmt.Errorf("manager %q is unavailable or disabled in configuration; disable %q or enable %q", p.ManagerID, p.ToolID, p.ManagerID),
+			}
 		} else {
 			result, updateErr = a.Update(s.Ctx, false)
 		}
+	} else if s.AllAdapters != nil && !isCustomAdapter(a) {
+		if declaredMgr := lookupDeclaredManager(info.Manager, s.OSName); declaredMgr != "" {
+			return output.ToolResult{
+				Name:   p.ToolName,
+				Status: output.StatusFailed,
+				Error:  fmt.Errorf("manager %q is disabled in configuration; disable %q or enable %q", declaredMgr, p.ToolID, declaredMgr),
+			}
+		}
+		result, updateErr = a.Update(s.Ctx, false)
 	} else {
 		result, updateErr = a.Update(s.Ctx, false)
 	}

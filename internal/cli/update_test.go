@@ -3116,3 +3116,40 @@ func TestOutcomeToToolResult_VersionFormatting(t *testing.T) {
 		})
 	}
 }
+
+func TestExecutePlannedUpdate_OfficialMissingManagerFailsClosed(t *testing.T) {
+	fakeTool := &fakeUpdateAdapter{
+		name:  "gh",
+		kind:  adapters.KindTool,
+		trust: security.TrustOfficial,
+		manager: map[string]string{
+			"linux": "apt",
+		},
+		managerPackage: map[string]string{
+			"linux": "gh",
+		},
+	}
+	planned := engine.PlannedUpdate{
+		ToolID:      "gh",
+		ToolName:    "GitHub CLI",
+		ManagerID:   "",
+		PackageName: "",
+		RiskCommand: "GitHub CLI update",
+		Trust:       security.TrustOfficial,
+	}
+	var buf bytes.Buffer
+	r := output.NewRendererForced(&buf, false, false, true, false)
+
+	// Explicitly pass AllAdapters WITHOUT apt (simulating disabled manager).
+	sess := NewUpdateSession(context.Background(), &GlobalFlags{CI: true}, nil, r, nil, []adapters.Adapter{fakeTool}, "linux", nil, &buf)
+	res := sess.ExecutePlannedUpdate(planned, fakeTool, 1, 1)
+	if res.Status != output.StatusFailed {
+		t.Fatalf("Status = %v, want StatusFailed", res.Status)
+	}
+	if fakeTool.updated {
+		t.Fatalf("official delegated tool Update() MUST NOT be called when its manager is disabled")
+	}
+	if res.Error == nil || !strings.Contains(res.Error.Error(), "apt") {
+		t.Fatalf("expected error mentioning disabled manager \"apt\", got %v", res.Error)
+	}
+}

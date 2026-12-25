@@ -43,7 +43,9 @@ func TestIsOfficial(t *testing.T) {
 		{"winget", true},
 		{"unknown", false},
 		{"", false},
-		{"APT", false},
+		{"APT", true},
+		{"Pacman", true},
+		{"BrEw", true},
 	}
 
 	for _, tt := range tests {
@@ -72,6 +74,8 @@ func TestIsManager(t *testing.T) {
 		{"docker", false},
 		{"", false},
 		{"brew-cask", false},
+		{"APT", true},
+		{"Pacman", true},
 	}
 
 	for _, tt := range tests {
@@ -123,6 +127,7 @@ func TestPlatformsFor(t *testing.T) {
 		{"bun", []string{platform.OSLinux, platform.OSMacOS, platform.OSWindows}},
 		{"unknown", nil},
 		{"", nil},
+		{"APT", []string{platform.OSLinux}},
 	}
 
 	for _, tt := range tests {
