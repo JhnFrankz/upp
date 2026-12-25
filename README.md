@@ -20,18 +20,18 @@ upp detects installed tools, checks for updates, and applies them safely with in
 
 | Tool | Platforms | Update Command | Policy | Privileges |
 |------|-----------|----------------|--------|------------|
-| apt | Linux | `apt install --only-upgrade apt` | Policy: Gated | Privileges: sudo |
+| apt | Linux | `sudo apt install -y --only-upgrade apt` | Policy: Gated | Privileges: sudo |
 | brew | Linux, macOS | `brew update` | Policy: AlwaysUpdate | Privileges: None |
 | pacman | Linux | `sudo pacman -S --noconfirm pacman` | Policy: Gated | Privileges: sudo |
 | winget | Windows | `winget upgrade winget` | Policy: AlwaysUpdate | Privileges: None |
 | scoop | Windows | `scoop update scoop` | Policy: AlwaysUpdate | Privileges: None |
-| nvm | Linux, macOS | `nvm install --lts` | Policy: Gated | Privileges: None |
+| nvm | Linux, macOS | `nvm install --lts --default` | Policy: Gated | Privileges: None |
 | npm | Linux, macOS, Windows | `npm update -g` | Policy: Gated | Privileges: None |
 | pnpm | Linux, macOS, Windows | `pnpm update -g` | Policy: Gated | Privileges: None |
 | bun | Linux, macOS, Windows | `bun upgrade` | Policy: AlwaysUpdate | Privileges: None |
 | uv | Linux, macOS, Windows | `uv self update && uv tool upgrade --all` | Policy: Gated | Privileges: None |
-| gh | Linux, macOS, Windows | `→ apt / pacman / brew / winget` | Policy: Gated | Privileges: None |
-| docker | Linux, macOS, Windows | `→ apt / pacman / brew / winget` | Policy: Gated | Privileges: None |
+| gh | Linux, macOS, Windows | `→ apt / pacman / brew / winget` | Policy: AlwaysUpdate | Privileges: None |
+| docker | Linux, macOS, Windows | `→ apt / pacman / brew / winget` | Policy: AlwaysUpdate | Privileges: None |
 | go | Linux, macOS, Windows | `manual binary replace (or apt/pacman) / → brew / winget` | Policy: Gated / AlwaysUpdate | Privileges: sudo (Linux manual) / None |
 | opencode | Linux, macOS, Windows | `opencode update` | Policy: AlwaysUpdate | Privileges: None |
 
@@ -156,7 +156,8 @@ Available on every command:
 | `--verbose` | `-v` | Enable verbose output and diagnostic details |
 | `--ci` | | Non-interactive mode: no prompts, exit non-zero on failure |
 | `--only <tools>` | | Process only these tools (comma-separated) |
-| `--version` | | Print the upp version and exit |
+
+Root-only flag: `--version` prints the upp version and exits (only valid on `upp --version`, not on subcommands).
 
 > Former `--manager apt --skip docker` group filtering is now expressed as `--only gh`.
 

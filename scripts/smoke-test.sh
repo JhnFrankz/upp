@@ -183,10 +183,17 @@ enabled = false
 enabled = false
 EOF
 export HOME="$SMOKE_HOME"
+export XDG_CONFIG_HOME="$SMOKE_HOME/.config"
+export XDG_CACHE_HOME="$SMOKE_HOME/.cache"
 
 # Test 1: --help and --version (capture --help once to avoid redundant spawns)
 echo "1. Basic flags & 2-group help"
-HELP_OUT=$("$BINARY" --help 2>&1) || true
+HELP_OUT=""
+if HELP_OUT=$("$BINARY" --help 2>&1); then
+    pass "upp --help (exit 0)"
+else
+    fail "upp --help (exit 0)" "non-zero exit code"
+fi
 if echo "$HELP_OUT" | grep -q "Commands"; then pass "upp --help (Commands group)"; else fail "upp --help (Commands group)" "expected 'Commands' in output"; fi
 if echo "$HELP_OUT" | grep -q "Maintenance"; then pass "upp --help (Maintenance group)"; else fail "upp --help (Maintenance group)" "expected 'Maintenance' in output"; fi
 if echo "$HELP_OUT" | grep -q "Tool Commands"; then fail "upp --help (no legacy Tool Commands)" "did not expect 'Tool Commands' in output"; else pass "upp --help (no legacy Tool Commands)"; fi
@@ -202,6 +209,7 @@ run_test_with_output "upp init --help" "Detect installed tools" "$BINARY" init -
 run_test_with_output "upp update --help" "Process each enabled tool" "$BINARY" update --help
 run_test_with_output "upp list --help" "Show all tools available" "$BINARY" list --help
 run_test_with_output "upp self-update --help" "Check for a newer upp release" "$BINARY" self-update --help
+run_test_with_output "upp uninstall --help" "Completely uninstall upp" "$BINARY" uninstall --help
 
 # Test 3: Bare dashboard
 echo ""
@@ -286,12 +294,15 @@ run_test_exit_code "upp update --manager apt (removed, exit 1)" 1 "$BINARY" upda
 run_test_exit_code "upp update --update-group brew (removed, exit 1)" 1 "$BINARY" update --update-group brew
 run_test_exit_code "upp update --skip apt (removed, exit 1)" 1 "$BINARY" update --skip apt
 
-# Test 13: Doctor diagnostics
+# Test 13: Doctor diagnostics and uninstall dry-run
+# Doctor runs read-only environment probes; with all official tools disabled
+# in SMOKE_HOME, it checks config, lock, and path health without invoking managers.
 echo ""
-echo "13. Doctor diagnostics"
+echo "13. Doctor diagnostics & uninstall dry-run"
 run_test_with_output "upp doctor --help" "diagnostics" "$BINARY" doctor --help
 run_test "upp doctor" "$BINARY" doctor
 run_test "upp doctor -q" "$BINARY" doctor -q
+run_test_with_output "upp uninstall --dry-run" "Dry run" "$BINARY" uninstall --dry-run
 
 # --- Summary ---
 

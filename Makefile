@@ -133,7 +133,12 @@ publish:
 	@test "$$(git branch --show-current)" = "main" || { echo "ERROR: must run on main"; exit 1; }
 	@echo "$(VERSION)" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$$' || { echo "ERROR: version must match vX.Y.Z"; exit 1; }
 	@git rev-parse --verify "refs/tags/$(VERSION)" >/dev/null 2>&1 && { echo "ERROR: tag already exists"; exit 1; } || true
-	@git ls-remote --exit-code origin "refs/tags/$(VERSION)" >/dev/null 2>&1 && { echo "ERROR: tag already exists on origin"; exit 1; } || true
+	@rc=0; git ls-remote --exit-code origin "refs/tags/$(VERSION)" >/dev/null 2>&1 || rc=$$?; \
+	if [ "$$rc" -eq 0 ]; then \
+		echo "ERROR: tag already exists on origin"; exit 1; \
+	elif [ "$$rc" -ne 2 ]; then \
+		echo "ERROR: failed to query origin tags (git ls-remote exit $$rc)"; exit 1; \
+	fi
 	git tag -a "$(VERSION)"
 	git push origin "refs/tags/$(VERSION)"
 	@if command -v gh >/dev/null 2>&1; then \

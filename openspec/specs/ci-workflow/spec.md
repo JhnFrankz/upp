@@ -18,7 +18,7 @@ CI MUST declare a concurrency group `ci-${{ startsWith(github.ref, 'refs/tags/')
 
 ### Requirement: Job Timeout Bounds
 
-Every CI job MUST declare a `timeout-minutes` limit: `test` 15, `lint` 10, `release` 20. A job exceeding its limit MUST be terminated by GitHub and its run reported as failed.
+Every CI job MUST declare a `timeout-minutes` limit: `test` 15, `test-macos` 15, `lint` 10, `release` 20. A job exceeding its limit MUST be terminated by GitHub and its run reported as failed.
 
 | Scenario | GIVEN | WHEN | THEN |
 |----------|-------|------|------|
@@ -33,7 +33,7 @@ Execution invariants:
 - **Linux verification**: `ubuntu-latest` MUST execute `gofmt -s -l`, `go test -race -count=1 ./...` (unit tests, race detection, and Go's built-in `vet`), macOS cross-verification (`GOOS=darwin go vet ./... && GOOS=darwin GOARCH=arm64 go build -trimpath -o /dev/null ./cmd/upp`), native build (`go build -trimpath ./cmd/upp`), and `scripts/smoke-test.sh --skip-build`.
 - **Windows verification**: `windows-latest` MUST execute `go test -count=1 ./...` (unit tests and built-in `vet`) and native build (`go build -trimpath ./cmd/upp`).
 - **Native macOS verification**: On tag pushes (`refs/tags/v*`) and `workflow_dispatch`, `test-macos` MUST execute `go test -race -count=1 ./...`, native build, and `scripts/smoke-test.sh --skip-build`.
-- **Docs-only PR skip**: Pull requests touching only documentation or editor/git metadata (`**.md`, `openspec/**`, `.editorconfig`, `.gitignore`, `.gitattributes`, `LICENSE`) MAY skip CI via `paths-ignore`.
+- **All PRs run CI**: Pull requests MUST run `test` and `lint` without `paths-ignore` skipping so required branch-protection checks never remain pending.
 - **Release dependency**: The `release` job MUST depend on `test`, `test-macos`, and `lint` (`needs: [test, test-macos, lint]`), requiring all platform checks to pass before packaging or publishing assets.
 
 | Scenario | GIVEN | WHEN | THEN |
