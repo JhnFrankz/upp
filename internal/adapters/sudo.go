@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/term"
@@ -39,8 +40,12 @@ const sudoAuthTimeout = 2 * time.Minute
 
 var (
 	sudoAuthMu        sync.Mutex
+	sudoNoCacheTTY    atomic.Bool
 	stdinIsTerminalFn = func() bool {
 		return term.IsTerminal(int(os.Stdin.Fd()))
+	}
+	sudoCachedCheckFn = func(ctx context.Context) error {
+		return exec.CommandContext(ctx, "sudo", "-n", "true").Run()
 	}
 	sudoInteractiveAuthFn = func(ctx context.Context) error {
 		authCtx, cancel := context.WithTimeout(ctx, sudoAuthTimeout)
@@ -67,15 +72,21 @@ var (
 func SetSudoTestSeams(isTTY func() bool, auth func(context.Context) error) func() {
 	origTTY := stdinIsTerminalFn
 	origAuth := sudoInteractiveAuthFn
+	origCached := sudoCachedCheckFn
+	origNoCache := sudoNoCacheTTY.Load()
+	sudoNoCacheTTY.Store(false)
 	if isTTY != nil {
 		stdinIsTerminalFn = isTTY
 	}
 	if auth != nil {
 		sudoInteractiveAuthFn = auth
+		sudoCachedCheckFn = func(context.Context) error { return nil }
 	}
 	return func() {
 		stdinIsTerminalFn = origTTY
 		sudoInteractiveAuthFn = origAuth
+		sudoCachedCheckFn = origCached
+		sudoNoCacheTTY.Store(origNoCache)
 	}
 }
 
@@ -125,6 +136,14 @@ func EnsureSudoAuthForOS(ctx context.Context, goos string) error {
 	if err := sudoInteractiveAuthFn(ctx); err != nil {
 		return fmt.Errorf("sudo authentication failed: %w", err)
 	}
+	// On hosts configured with timestamp_timeout=0, `sudo -v` exits 0 without
+	// caching credentials, so a subsequent `sudo -n` would always fail. Detect
+	// this on interactive TTY runs while keeping --ci/non-TTY fail-closed.
+	if err := sudoCachedCheckFn(ctx); err != nil {
+		sudoNoCacheTTY.Store(true)
+	} else {
+		sudoNoCacheTTY.Store(false)
+	}
 	return nil
 }
 
@@ -147,4 +166,14 @@ func PrepareSudoArgsForOS(goos, name string, args []string) []string {
 	out = append(out, "-n")
 	out = append(out, args...)
 	return slices.Clip(out)
+}
+
+// PrepareSudoArgsForOSCtx mirrors PrepareSudoArgsForOS, omitting "-n" only on
+// interactive TTY hosts where timestamp_timeout=0 was detected after `sudo -v`.
+// Non-interactive (--ci / non-TTY) contexts always keep "-n" (fail closed).
+func PrepareSudoArgsForOSCtx(ctx context.Context, goos, name string, args []string) []string {
+	if goos != "windows" && name == "sudo" && !IsNonInteractive(ctx) && stdinIsTerminalFn() && sudoNoCacheTTY.Load() {
+		return args
+	}
+	return PrepareSudoArgsForOS(goos, name, args)
 }

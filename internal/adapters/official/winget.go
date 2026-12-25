@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"strings"
 	"sync"
 
 	"github.com/JhnFrankz/upp/internal/adapters"
@@ -34,12 +35,12 @@ func wingetUpgradeOutput(ctx context.Context) (string, error) {
 
 // wingetSelfUpdateCmd is winget's real self-update command — declared by
 // Info() and executed by Update() (design D2 single source of truth).
-const wingetSelfUpdateCmd = "winget upgrade winget"
+const wingetSelfUpdateCmd = "winget upgrade --id Microsoft.AppInstaller --exact --accept-source-agreements --accept-package-agreements --disable-interactivity"
 
 // wingetPackageUpdateTemplate is winget's per-package update command
 // template; the PackagePlaceholder is rendered per owned package by
 // UpdatePackage().
-const wingetPackageUpdateTemplate = "winget upgrade <pkg>"
+const wingetPackageUpdateTemplate = "winget upgrade --id <pkg> --exact --accept-source-agreements --accept-package-agreements --disable-interactivity"
 
 func (a *WingetAdapter) Name() string { return "winget" }
 
@@ -77,19 +78,24 @@ func (a *WingetAdapter) Check(ctx context.Context) (adapters.UpdateInfo, error) 
 	latest := current
 	found := false
 	if out != "" {
-		if _, lat, ok := parseWingetUpgradeOutput(out); ok && lat != "" {
+		if cur, lat, ok := parseWingetUpgradeOutput(out); ok && lat != "" {
+			if cur != "" {
+				current = cur
+			}
 			latest = lat
 			found = true
 		}
 	}
 
+	normCur := strings.TrimPrefix(strings.TrimSpace(current), "v")
+	normLat := strings.TrimPrefix(strings.TrimSpace(latest), "v")
 	// winget < 1.6 lists no self row (found=false) → availability unavailable
 	// gracefully, no error. AlwaysUpdate policy still runs the update when
 	// requested, but Check() reports current (no phantom upgrade).
 	return adapters.UpdateInfo{
 		CurrentVersion:  current,
 		LatestVersion:   latest,
-		UpdateAvailable: found && current != latest,
+		UpdateAvailable: found && current != "unknown" && normCur != normLat,
 	}, nil
 }
 
@@ -122,7 +128,7 @@ func (a *WingetAdapter) CheckPackage(ctx context.Context, pkg string) (adapters.
 }
 
 func (a *WingetAdapter) installedVersion(ctx context.Context, pkg string) string {
-	return parseWingetPackageListOutput(commandOutput(ctx, "winget", "list", pkg), pkg)
+	return parseWingetPackageListOutput(commandOutput(ctx, "winget", "list", "--id", pkg, "--exact", "--accept-source-agreements", "--disable-interactivity"), pkg)
 }
 
 // UpdatePackage runs the per-package update command for an owned tool under
@@ -147,7 +153,7 @@ func (a *WingetAdapter) UpdatePackage(ctx context.Context, pkg string) (adapters
 		label:    "winget upgrade",
 		before:   before,
 		cmd:      "winget",
-		args:     []string{"upgrade", pkg},
+		args:     []string{"upgrade", "--id", pkg, "--exact", "--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity"},
 		onDone:   wingetUpgradeQuery.invalidate,
 		allowErr: isWingetNoUpdateErr,
 		afterFn:  func() string { return a.installedVersion(ctx, pkg) },
@@ -173,14 +179,13 @@ func (a *WingetAdapter) Update(ctx context.Context, dryRun bool) (adapters.Resul
 		}, nil
 	}
 
-	// Self-only: `winget upgrade winget` upgrades Windows Package Manager
-	// itself (equiv. Microsoft.AppInstaller), never the packages it manages.
-	// A bulk `winget upgrade --all` is intentionally avoided.
+	// Self-only: upgrade Windows Package Manager by canonical manifest ID
+	// (`Microsoft.AppInstaller`), never the packages it manages.
 	return executeUpdateCmd(ctx, updateExecConfig{
 		label:    "winget upgrade",
 		before:   before,
 		cmd:      "winget",
-		args:     []string{"upgrade", "winget"},
+		args:     []string{"upgrade", "--id", "Microsoft.AppInstaller", "--exact", "--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity"},
 		onDone:   wingetUpgradeQuery.invalidate,
 		allowErr: isWingetNoUpdateErr,
 		afterFn: func() string {

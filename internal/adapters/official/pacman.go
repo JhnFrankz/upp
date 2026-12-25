@@ -152,7 +152,11 @@ func (a *PacmanAdapter) CheckPackage(ctx context.Context, pkg string) (adapters.
 
 	updateAvailable := false
 	if current != "unknown" && latest != "unknown" {
-		updateAvailable = a.compareVersions(ctx, current, latest)
+		var cmpErr error
+		updateAvailable, cmpErr = a.compareVersions(ctx, current, latest)
+		if cmpErr != nil {
+			return adapters.UpdateInfo{}, cmpErr
+		}
 	}
 
 	return adapters.UpdateInfo{
@@ -163,18 +167,23 @@ func (a *PacmanAdapter) CheckPackage(ctx context.Context, pkg string) (adapters.
 }
 
 // compareVersions compares current and latest versions using vercmp if available,
-// falling back to string inequality.
-func (a *PacmanAdapter) compareVersions(ctx context.Context, current, latest string) bool {
+// propagating execution errors and falling back to string inequality only when
+// vercmp is not installed.
+func (a *PacmanAdapter) compareVersions(ctx context.Context, current, latest string) (bool, error) {
 	if current == latest {
-		return false
+		return false, nil
 	}
 	if lookPath("vercmp") {
-		out := strings.TrimSpace(commandOutput(ctx, "vercmp", latest, current))
-		if n, err := strconv.Atoi(out); err == nil {
-			return n > 0
+		out, err := commandOutputErr(ctx, "vercmp", latest, current)
+		if err != nil {
+			return false, err
 		}
+		if n, err := strconv.Atoi(strings.TrimSpace(out)); err == nil {
+			return n > 0, nil
+		}
+		return false, fmt.Errorf("unexpected vercmp output %q", out)
 	}
-	return current != latest
+	return current != latest, nil
 }
 
 // CurrentVersion returns the currently installed pacman version.

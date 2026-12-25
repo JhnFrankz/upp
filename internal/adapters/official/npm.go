@@ -84,7 +84,7 @@ func (a *NpmAdapter) Update(ctx context.Context, dryRun bool) (adapters.Result, 
 		}, nil
 	}
 
-	if stderr != "" && strings.Contains(stderr, "ERR!") {
+	if hasNpmFatalStderr(stderr) {
 		return adapters.Result{
 			Success: false,
 			Before:  before,
@@ -101,6 +101,23 @@ func (a *NpmAdapter) Update(ctx context.Context, dryRun bool) (adapters.Result, 
 		Before:  before,
 		After:   after,
 	}, nil
+}
+
+// hasNpmFatalStderr checks line prefixes for npm's fatal error marker ("npm ERR!")
+// or generic fatal prefixes, avoiding false positives on benign exit-0 stderr.
+func hasNpmFatalStderr(stderr string) bool {
+	if hasFatalStderr(stderr) {
+		return true
+	}
+	for len(stderr) > 0 {
+		var line string
+		line, stderr, _ = strings.Cut(stderr, "\n")
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "npm ERR!") || strings.HasPrefix(trimmed, "ERR!") {
+			return true
+		}
+	}
+	return false
 }
 
 var npmInfo = adapters.ToolInfo{

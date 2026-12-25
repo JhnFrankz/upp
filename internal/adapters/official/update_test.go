@@ -23,7 +23,7 @@ const (
 	pnpmPruneCmd      = "pnpm store prune"
 	bunUpdateCmd      = "bun upgrade"
 	opencodeUpdateCmd = "opencode update"
-	wingetUpdateCmd   = "winget upgrade winget"
+	wingetUpdateCmd   = wingetSelfUpdateCmd
 	scoopUpdateCmd    = "scoop update scoop"
 	uvSelfUpdateCmd   = "uv self update"
 	uvToolUpgradeCmd  = "uv tool upgrade --all"
@@ -507,10 +507,10 @@ func TestUpdate(t *testing.T) {
 			fakes: execFakes{
 				lookPath: map[string]bool{"gh": true, "winget": true},
 				cmdArgs: map[string]fakeResult{
-					"gh":                     {stdout: "gh version 2.45.0 (2024-05-30)"},
-					"winget list GitHub.cli": {stdout: "Name  Id  Version  Source\n------\nGitHub CLI  GitHub.cli  2.45.0  winget\n"},
+					"gh": {stdout: "gh version 2.45.0 (2024-05-30)"},
+					"winget list --id GitHub.cli --exact --accept-source-agreements --disable-interactivity": {stdout: "Name  Id  Version  Source\n------\nGitHub CLI  GitHub.cli  2.45.0  winget\n"},
 				},
-				shell: map[string]fakeResult{"winget upgrade GitHub.cli": {}},
+				shell: map[string]fakeResult{"winget upgrade --id GitHub.cli --exact --accept-source-agreements --accept-package-agreements --disable-interactivity": {}},
 			},
 			want: adapters.Result{Success: true, Before: "2.45.0", After: "2.45.0"},
 		},
@@ -624,10 +624,10 @@ func TestUpdate(t *testing.T) {
 			fakes: execFakes{
 				lookPath: map[string]bool{"docker": true, "winget": true},
 				cmdArgs: map[string]fakeResult{
-					"docker":                           {stdout: "Docker version 26.1.4, build 5650f9b"},
-					"winget list Docker.DockerDesktop": {stdout: "Name  Id  Version  Source\n------\nDocker  Docker.DockerDesktop  26.1.4  winget\n"},
+					"docker": {stdout: "Docker version 26.1.4, build 5650f9b"},
+					"winget list --id Docker.DockerDesktop --exact --accept-source-agreements --disable-interactivity": {stdout: "Name  Id  Version  Source\n------\nDocker  Docker.DockerDesktop  26.1.4  winget\n"},
 				},
-				shell: map[string]fakeResult{"winget upgrade Docker.DockerDesktop": {}},
+				shell: map[string]fakeResult{"winget upgrade --id Docker.DockerDesktop --exact --accept-source-agreements --accept-package-agreements --disable-interactivity": {}},
 			},
 			want: adapters.Result{Success: true, Before: "26.1.4", After: "26.1.4"},
 		},
@@ -772,10 +772,10 @@ func TestUpdate(t *testing.T) {
 			fakes: execFakes{
 				lookPath: map[string]bool{"go": true, "winget": true},
 				cmdArgs: map[string]fakeResult{
-					"go":                    {stdout: "go version go1.22.0 linux/amd64"},
-					"winget list GoLang.Go": {stdout: "Name  Id  Version  Source\n------\nGo  GoLang.Go  1.22.0  winget\n"},
+					"go": {stdout: "go version go1.22.0 linux/amd64"},
+					"winget list --id GoLang.Go --exact --accept-source-agreements --disable-interactivity": {stdout: "Name  Id  Version  Source\n------\nGo  GoLang.Go  1.22.0  winget\n"},
 				},
-				shell: map[string]fakeResult{"winget upgrade GoLang.Go": {}},
+				shell: map[string]fakeResult{"winget upgrade --id GoLang.Go --exact --accept-source-agreements --accept-package-agreements --disable-interactivity": {}},
 			},
 			want: adapters.Result{Success: true, Before: "1.22.0", After: "1.22.0"},
 		},
@@ -1407,9 +1407,9 @@ func TestUpdatePackage(t *testing.T) {
 			fakes: execFakes{
 				lookPath: map[string]bool{"winget": true},
 				cmdArgs: map[string]fakeResult{
-					"winget list gh": {stdout: "Name  Id  Version  Source\n------\ngithub-cli  gh  2.45.0  winget\n"},
+					"winget list --id gh --exact --accept-source-agreements --disable-interactivity": {stdout: "Name  Id  Version  Source\n------\ngithub-cli  gh  2.45.0  winget\n"},
 				},
-				shell: map[string]fakeResult{"winget upgrade gh": {}},
+				shell: map[string]fakeResult{"winget upgrade --id gh --exact --accept-source-agreements --accept-package-agreements --disable-interactivity": {}},
 			},
 			want: adapters.Result{Success: true, Before: "2.45.0", After: "2.45.0"},
 		},
@@ -1419,9 +1419,9 @@ func TestUpdatePackage(t *testing.T) {
 			fakes: execFakes{
 				lookPath: map[string]bool{"winget": true},
 				cmdArgs: map[string]fakeResult{
-					"winget list gh": {stdout: "Name  Id  Version  Source\n------\ngithub-cli  gh  2.45.0  winget\n"},
+					"winget list --id gh --exact --accept-source-agreements --disable-interactivity": {stdout: "Name  Id  Version  Source\n------\ngithub-cli  gh  2.45.0  winget\n"},
 				},
-				shell: map[string]fakeResult{"winget upgrade gh": {err: errors.New("winget: package not found")}},
+				shell: map[string]fakeResult{"winget upgrade --id gh --exact --accept-source-agreements --accept-package-agreements --disable-interactivity": {err: errors.New("winget: package not found")}},
 			},
 			want: adapters.Result{Success: false, Before: "2.45.0", After: "2.45.0"},
 		},
@@ -1664,7 +1664,7 @@ func TestUpdatePackage_AuthenticVersionProgression(t *testing.T) {
 		setExecFakes(t, execFakes{
 			lookPath: map[string]bool{"winget": true},
 			shell: map[string]fakeResult{
-				"winget upgrade gh": {},
+				"winget upgrade --id gh --exact --accept-source-agreements --accept-package-agreements --disable-interactivity": {},
 			},
 		})
 		origRunCmdArgs := runCmdArgsFn
@@ -1673,7 +1673,7 @@ func TestUpdatePackage_AuthenticVersionProgression(t *testing.T) {
 				upgradeScanCalls++
 				return "", "", errors.New("UpdatePackage must not run winget upgrade scan")
 			}
-			if name == "winget" && len(args) == 2 && args[0] == "list" && args[1] == "gh" {
+			if name == "winget" && len(args) == 6 && args[0] == "list" && args[1] == "--id" && args[2] == "gh" {
 				listCalls++
 				if listCalls == 1 {
 					return "Name  Id  Version  Source\n------\nGitHub CLI  GitHub.cli  2.45.0  winget\n", "", nil
@@ -1942,7 +1942,7 @@ func TestUpdatePackage_StructuredArgumentSecurity(t *testing.T) {
 			name:     "winget",
 			newAdpt:  func() adapters.Adapter { return &WingetAdapter{} },
 			wantBin:  "winget",
-			wantArgs: []string{"upgrade", payload},
+			wantArgs: []string{"upgrade", "--id", payload, "--exact", "--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity"},
 		},
 	}
 
@@ -2272,7 +2272,10 @@ func TestIsCorruptPnpmStore(t *testing.T) {
 		{"", false},
 		{"corrupt store detected", true},
 		{"ERR_PNPM_STORE_BROKEN: corrupt", true},
-		{"ENOENT: no such file or directory", true},
+		{"ERR_PNPM_TARBALL_INTEGRITY: mismatch", true},
+		{"ENOENT: no such file or directory, open '/home/u/.local/share/pnpm/store/v3/files_index'", true},
+		{"ENOENT: no such file or directory", false},
+		{"spawn git ENOENT", false},
 		{"EACCES: permission denied, open /path", false},
 		{"fatal: repository not found", false},
 	}
@@ -2289,7 +2292,7 @@ func TestGo_LinuxAtomicSwapAndRollback(t *testing.T) {
 		t.Skip("Go atomic swap is Linux-specific")
 	}
 
-	t.Run("success stages on same FS, sets root ownership/mode, swaps, and cleans backup", func(t *testing.T) {
+	t.Run("success runs single sudo sh -c atomic swap with positional args", func(t *testing.T) {
 		var recordedCalls [][]string
 		setExecFakes(t, execFakes{
 			lookPath:     map[string]bool{"go": true},
@@ -2305,61 +2308,20 @@ func TestGo_LinuxAtomicSwapAndRollback(t *testing.T) {
 		if !res.Success {
 			t.Fatalf("expected success, got error: %v", res.Error)
 		}
-
-		if len(recordedCalls) != 7 {
-			t.Fatalf("recorded calls count = %d, want 7; calls: %v", len(recordedCalls), recordedCalls)
+		if len(recordedCalls) != 1 {
+			t.Fatalf("recorded calls count = %d, want 1; calls: %v", len(recordedCalls), recordedCalls)
 		}
-		if len(recordedCalls[0]) != 4 || recordedCalls[0][0] != "sudo" || recordedCalls[0][1] != "mv" || !strings.HasPrefix(recordedCalls[0][3], "/usr/local/.upp-go-staging-") {
-			t.Fatalf("call 0 = %v, want [sudo mv <tmp>/go /usr/local/.upp-go-staging-...]", recordedCalls[0])
+		call := recordedCalls[0]
+		if len(call) != 8 || call[0] != "sudo" || call[1] != "sh" || call[2] != "-c" || call[3] != goLinuxSwapScript || call[4] != "_" || !strings.HasPrefix(call[6], "/usr/local/.upp-go-staging-") || call[7] != "1" {
+			t.Fatalf("unexpected single sudo call: %v", call)
 		}
-		localStage := recordedCalls[0][3]
-		wantCalls := [][]string{
-			{"sudo", "chown", "-R", "0:0", localStage},
-			{"sudo", "chmod", "-R", "go+rX,go-w", localStage},
-			{"sudo", "rm", "-rf", "/usr/local/go.bak"},
-			{"sudo", "mv", "/usr/local/go", "/usr/local/go.bak"},
-			{"sudo", "mv", localStage, "/usr/local/go"},
-			{"sudo", "rm", "-rf", "/usr/local/go.bak"},
-		}
-		for i, want := range wantCalls {
-			if !equalPrivileges(recordedCalls[i+1], want) {
-				t.Errorf("call %d = %v, want %v", i+1, recordedCalls[i+1], want)
+		for _, want := range []string{"chown -R 0:0", "chmod -R go+rX,go-w", "mv -T /usr/local/go.bak /usr/local/go", "rm -rf /usr/local/go.bak"} {
+			if !strings.Contains(goLinuxSwapScript, want) {
+				t.Errorf("goLinuxSwapScript missing %q", want)
 			}
 		}
-	})
-
-	t.Run("chown failure removes local stage and leaves /usr/local/go untouched", func(t *testing.T) {
-		var recordedCalls [][]string
-		setExecFakes(t, execFakes{
-			lookPath: map[string]bool{"go": true},
-			cmdArgs: map[string]fakeResult{
-				"go": {stdout: "go version go1.22.0 linux/amd64"},
-			},
-			recordedCmds: &recordedCalls,
-		})
-		baseFn := runCmdArgsUpdateFn
-		runCmdArgsUpdateFn = func(c context.Context, name string, args ...string) (string, string, error) {
-			if name == "sudo" && len(args) >= 2 && args[0] == "chown" {
-				recordedCalls = append(recordedCalls, append([]string{name}, args...))
-				return "", "", errors.New("chown failed")
-			}
-			return baseFn(c, name, args...)
-		}
-
-		adpt := &GoAdapter{}
-		res, err := adpt.Update(context.Background(), false)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if res.Success {
-			t.Fatal("expected failure on chown error")
-		}
-		if len(recordedCalls) != 3 {
-			t.Fatalf("recorded calls = %v, want 3 (stage, chown, rm stage)", recordedCalls)
-		}
-		localStage := recordedCalls[0][3]
-		if !equalPrivileges(recordedCalls[2], []string{"sudo", "rm", "-rf", localStage}) {
-			t.Errorf("cleanup call = %v, want rm -rf %s", recordedCalls[2], localStage)
+		if strings.Contains(goLinuxUpdateCmd, "...") {
+			t.Errorf("goLinuxUpdateCmd must not contain literal '...': %q", goLinuxUpdateCmd)
 		}
 	})
 
@@ -2387,165 +2349,32 @@ func TestGo_LinuxAtomicSwapAndRollback(t *testing.T) {
 		}
 	})
 
-	t.Run("swap failure cleans partial target and rolls back with mv -T", func(t *testing.T) {
-		var recordedCalls [][]string
-		setExecFakes(t, execFakes{
-			lookPath: map[string]bool{"go": true},
-			cmdArgs: map[string]fakeResult{
-				"go":                           {stdout: "go version go1.22.0 linux/amd64"},
-				"sudo mv staged /usr/local/go": {err: errors.New("mv: disk full")},
-			},
-			recordedCmds: &recordedCalls,
-		})
-
-		adpt := &GoAdapter{}
-		res, err := adpt.Update(context.Background(), false)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if res.Success {
-			t.Fatal("expected failure on swap error, got success")
-		}
-
-		if len(recordedCalls) != 9 {
-			t.Fatalf("recorded calls count = %d, want 9; calls: %v", len(recordedCalls), recordedCalls)
-		}
-		localStage := recordedCalls[0][3]
-		if !equalPrivileges(recordedCalls[6], []string{"sudo", "rm", "-rf", localStage}) {
-			t.Errorf("call 6 = %v, want [sudo rm -rf %s]", recordedCalls[6], localStage)
-		}
-		if !equalPrivileges(recordedCalls[7], []string{"sudo", "rm", "-rf", "/usr/local/go"}) {
-			t.Errorf("call 7 = %v, want [sudo rm -rf /usr/local/go]", recordedCalls[7])
-		}
-		if !equalPrivileges(recordedCalls[8], []string{"sudo", "mv", "-T", "/usr/local/go.bak", "/usr/local/go"}) {
-			t.Errorf("call 8 = %v, want [sudo mv -T /usr/local/go.bak /usr/local/go]", recordedCalls[8])
-		}
-	})
-
-	t.Run("stale backup directory is removed before atomic swap", func(t *testing.T) {
+	t.Run("swap failure propagates error without redundant cleanup when stage absent", func(t *testing.T) {
 		var recordedCalls [][]string
 		setExecFakes(t, execFakes{
 			lookPath:     map[string]bool{"go": true},
 			cmdArgs:      map[string]fakeResult{"go": {stdout: "go version go1.22.0 linux/amd64"}},
 			recordedCmds: &recordedCalls,
 		})
-
-		adpt := &GoAdapter{}
-		res, err := adpt.Update(context.Background(), false)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if !res.Success {
-			t.Fatalf("expected success, got error: %v", res.Error)
-		}
-
-		if len(recordedCalls) < 4 {
-			t.Fatalf("expected at least 4 privileged calls, got %d", len(recordedCalls))
-		}
-		wantPreClean := []string{"sudo", "rm", "-rf", "/usr/local/go.bak"}
-		if !equalPrivileges(recordedCalls[3], wantPreClean) {
-			t.Errorf("call 3 = %v, want %v", recordedCalls[3], wantPreClean)
-		}
-	})
-
-	t.Run("pre-backup rm failure aborts before moving /usr/local/go", func(t *testing.T) {
-		var recordedCalls [][]string
-		setExecFakes(t, execFakes{
-			lookPath: map[string]bool{"go": true},
-			cmdArgs: map[string]fakeResult{
-				"go":                            {stdout: "go version go1.22.0 linux/amd64"},
-				"sudo rm -rf /usr/local/go.bak": {err: errors.New("permission denied")},
-			},
-			recordedCmds: &recordedCalls,
-		})
-
-		adpt := &GoAdapter{}
-		res, err := adpt.Update(context.Background(), false)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if res.Success {
-			t.Fatal("expected failure when stale backup removal fails")
-		}
-		if res.Error == nil || !strings.Contains(res.Error.Error(), "/usr/local/go.bak") {
-			t.Errorf("error = %v, want mention of /usr/local/go.bak", res.Error)
-		}
-		if len(recordedCalls) != 5 {
-			t.Fatalf("recorded calls count = %d, want 5 (stage, chown, chmod, rm bak, rm stage); calls: %v", len(recordedCalls), recordedCalls)
-		}
-	})
-
-	t.Run("swap failure with canceled ctx runs rollback with live context", func(t *testing.T) {
-		var recordedCalls [][]string
-		setExecFakes(t, execFakes{
-			lookPath: map[string]bool{"go": true},
-			cmdArgs: map[string]fakeResult{
-				"go": {stdout: "go version go1.22.0 linux/amd64"},
-			},
-			recordedCmds: &recordedCalls,
-		})
-
-		ctx, cancel := context.WithCancel(context.Background())
 		baseFn := runCmdArgsUpdateFn
-		var rollbackCalled bool
-		var rollbackCtxErr error
-		var rollbackHasDeadline bool
 		runCmdArgsUpdateFn = func(c context.Context, name string, args ...string) (string, string, error) {
-			if name == "sudo" && len(args) == 3 && args[0] == "mv" && args[2] == "/usr/local/go" && args[1] != "/usr/local/go.bak" {
-				cancel()
-				return "", "", context.Canceled
-			}
-			if name == "sudo" && len(args) == 4 && args[0] == "mv" && args[1] == "-T" && args[2] == "/usr/local/go.bak" && args[3] == "/usr/local/go" {
-				rollbackCalled = true
-				rollbackCtxErr = c.Err()
-				_, rollbackHasDeadline = c.Deadline()
+			if name == "sudo" && len(args) >= 2 && args[0] == "sh" && args[1] == "-c" {
+				recordedCalls = append(recordedCalls, append([]string{name}, args...))
+				return "", "mv: disk full", errors.New("exit status 1")
 			}
 			return baseFn(c, name, args...)
 		}
 
 		adpt := &GoAdapter{}
-		res, err := adpt.Update(ctx, false)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if res.Success {
-			t.Fatal("expected failure on canceled swap")
-		}
-		if !rollbackCalled {
-			t.Fatal("expected rollback sudo mv -T /usr/local/go.bak /usr/local/go to be called")
-		}
-		if rollbackCtxErr != nil {
-			t.Errorf("rollback ctx.Err() = %v, want nil (detached context)", rollbackCtxErr)
-		}
-		if !rollbackHasDeadline {
-			t.Error("expected rollback context to have a bounded deadline")
-		}
-	})
-
-	t.Run("rollback failure is surfaced in result error", func(t *testing.T) {
-		setExecFakes(t, execFakes{
-			lookPath: map[string]bool{"go": true},
-			cmdArgs: map[string]fakeResult{
-				"go":                           {stdout: "go version go1.22.0 linux/amd64"},
-				"sudo mv staged /usr/local/go": {err: errors.New("mv: disk full")},
-				"sudo mv -T /usr/local/go.bak /usr/local/go": {err: errors.New("mv: backup missing")},
-			},
-		})
-
-		adpt := &GoAdapter{}
 		res, err := adpt.Update(context.Background(), false)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if res.Success {
-			t.Fatal("expected failure when swap and rollback both fail")
+		if res.Success || !strings.Contains(res.Stderr, "disk full") {
+			t.Fatalf("got (%+v, %v), want failure with disk full stderr", res, err)
 		}
-		if res.Error == nil {
-			t.Fatal("expected non-nil error")
-		}
-		msg := res.Error.Error()
-		if !strings.Contains(msg, "disk full") || !strings.Contains(msg, "rollback of /usr/local/go.bak also failed") || !strings.Contains(msg, "backup missing") {
-			t.Errorf("error = %q, want both install and rollback failure details", msg)
+		if len(recordedCalls) != 1 {
+			t.Fatalf("recorded sudo calls = %v, want 1", recordedCalls)
 		}
 	})
 
@@ -2677,8 +2506,8 @@ func TestExecuteUpdateCmd_AllowErr(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if !res.Success || res.Before != "2.45.0" || res.After != "2.45.0" {
-		t.Errorf("allowErr true: got %+v, want Success=true Before=After=2.45.0", res)
+	if !res.Success || !res.NoUpdate || res.Before != "2.45.0" || res.After != "2.45.0" {
+		t.Errorf("allowErr true: got %+v, want Success=true NoUpdate=true Before=After=2.45.0", res)
 	}
 
 	res, err = executeUpdateCmd(context.Background(), updateExecConfig{
@@ -2714,7 +2543,7 @@ func TestGoUpdate_LinuxPreStageFailureSkipsCleanup(t *testing.T) {
 	})
 	baseFn := runCmdArgsUpdateFn
 	runCmdArgsUpdateFn = func(c context.Context, name string, args ...string) (string, string, error) {
-		if name == "sudo" && len(args) >= 1 && args[0] == "mv" {
+		if name == "sudo" && len(args) >= 2 && args[0] == "sh" && args[1] == "-c" {
 			recordedCalls = append(recordedCalls, append([]string{name}, args...))
 			return "", "", errors.New("sudo canceled")
 		}

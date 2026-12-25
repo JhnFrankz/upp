@@ -27,21 +27,21 @@ func TestIsWingetNoUpdateErr_WindowsExitCode(t *testing.T) {
 		lookPath: map[string]bool{"winget": true},
 		cmdArgs: map[string]fakeResult{
 			"winget --version": {stdout: "v1.8.2301"},
-			"winget list gh":   {stdout: "Name  Id  Version  Source\n------\ngithub-cli  gh  2.45.0  winget\n"},
+			"winget list --id gh --exact --accept-source-agreements --disable-interactivity": {stdout: "Name  Id  Version  Source\n------\ngithub-cli  gh  2.45.0  winget\n"},
 		},
 		shell: map[string]fakeResult{
-			"winget upgrade winget": {err: err},
-			"winget upgrade gh":     {err: err},
+			wingetSelfUpdateCmd: {err: err},
+			"winget upgrade --id gh --exact --accept-source-agreements --accept-package-agreements --disable-interactivity": {err: err},
 		},
 	})
 
 	w := &WingetAdapter{}
 	res, callErr := w.Update(context.Background(), false)
-	if callErr != nil || !res.Success {
-		t.Fatalf("WingetAdapter.Update() = (%+v, %v), want Success=true, nil", res, callErr)
+	if callErr != nil || !res.Success || !res.NoUpdate {
+		t.Fatalf("WingetAdapter.Update() = (%+v, %v), want Success=true NoUpdate=true, nil", res, callErr)
 	}
 	pkgRes, pkgErr := w.UpdatePackage(context.Background(), "gh")
-	if pkgErr != nil || !pkgRes.Success {
-		t.Fatalf("WingetAdapter.UpdatePackage() = (%+v, %v), want Success=true, nil", pkgRes, pkgErr)
+	if pkgErr != nil || !pkgRes.Success || !pkgRes.NoUpdate {
+		t.Fatalf("WingetAdapter.UpdatePackage() = (%+v, %v), want Success=true NoUpdate=true, nil", pkgRes, pkgErr)
 	}
 }

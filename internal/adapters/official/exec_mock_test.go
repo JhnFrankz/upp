@@ -109,7 +109,8 @@ func setExecFakes(t *testing.T, f execFakes) {
 		if r, ok := f.shell[key]; ok {
 			return r.stdout, r.stderr, r.err
 		}
-		if name == "sudo" && len(args) == 3 && args[0] == "mv" && args[2] == "/usr/local/go" && args[1] != "/usr/local/go.bak" {
+		if (name == "sudo" && len(args) == 3 && args[0] == "mv" && args[2] == "/usr/local/go" && args[1] != "/usr/local/go.bak") ||
+			(name == "sudo" && len(args) >= 2 && args[0] == "sh" && args[1] == "-c") {
 			if r, ok := f.cmdArgs["sudo mv staged /usr/local/go"]; ok {
 				return r.stdout, r.stderr, r.err
 			}

@@ -72,7 +72,7 @@ func TestManagerCommandDeclarations(t *testing.T) {
 	packageManagers := map[string]string{
 		"apt":    "sudo apt install -y --only-upgrade <pkg>",
 		"brew":   "brew upgrade <pkg>",
-		"winget": "winget upgrade <pkg>",
+		"winget": wingetPackageUpdateTemplate,
 		"pacman": "sudo pacman -S --noconfirm <pkg>",
 		"scoop":  scoopPackageUpdateTemplate,
 	}

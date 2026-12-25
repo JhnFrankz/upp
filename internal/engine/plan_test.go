@@ -971,7 +971,7 @@ func TestPlan_RowClassRiskCommands(t *testing.T) {
 			all:       []adapters.Adapter{winget},
 			id:        "winget",
 			toolName:  "Windows Package Manager",
-			wantRisk:  "winget upgrade winget",
+			wantRisk:  "winget upgrade --id Microsoft.AppInstaller --exact --accept-source-agreements --accept-package-agreements --disable-interactivity",
 			wantMgrID: "",
 			wantPrivs: nil,
 		},
@@ -1183,7 +1183,7 @@ func TestPlan_RiskCommandEqualsExecutedDeclaration(t *testing.T) {
 			name: "winget owned gh", osName: platform.OSWindows,
 			all: []adapters.Adapter{gh, official.AdapterByName("winget")},
 			id:  "gh", toolName: "GitHub CLI", mgrID: "winget", pkg: "GitHub.cli",
-			wantLiteral: "winget upgrade GitHub.cli",
+			wantLiteral: "winget upgrade --id GitHub.cli --exact --accept-source-agreements --accept-package-agreements --disable-interactivity",
 		},
 		{
 			name: "pacman owned ripgrep (synthetic owned fixture)", osName: platform.OSLinux,

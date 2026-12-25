@@ -75,10 +75,24 @@ func (a *PnpmAdapter) Check(ctx context.Context) (adapters.UpdateInfo, error) {
 }
 
 // isCorruptPnpmStore reports whether pnpm's stderr indicates a corrupt global
-// store that should be pruned. Permission errors (EACCES) do not indicate store
-// corruption and must not trigger store prune.
+// store that should be pruned. Generic ENOENT errors (e.g. missing git binary
+// or package.json) and permission errors (EACCES) must not trigger store prune.
 func isCorruptPnpmStore(stderr string) bool {
-	return stderr != "" && (strings.Contains(stderr, "corrupt") || strings.Contains(stderr, "ENOENT"))
+	if stderr == "" {
+		return false
+	}
+	lower := strings.ToLower(stderr)
+	if strings.Contains(stderr, "ERR_PNPM_CORRUPT") ||
+		strings.Contains(stderr, "ERR_PNPM_TARBALL_INTEGRITY") ||
+		strings.Contains(stderr, "ERR_PNPM_UNEXPECTED_STORE") ||
+		strings.Contains(lower, "corrupt") {
+		return true
+	}
+	if strings.Contains(stderr, "ENOENT") &&
+		(strings.Contains(lower, "pnpm-store") || strings.Contains(lower, "files_index") || strings.Contains(lower, "store/")) {
+		return true
+	}
+	return false
 }
 
 func (a *PnpmAdapter) Update(ctx context.Context, dryRun bool) (adapters.Result, error) {
@@ -109,9 +123,18 @@ func (a *PnpmAdapter) Update(ctx context.Context, dryRun bool) (adapters.Result,
 		}, nil
 	}
 
-	// Corruption recovery: remove global store and retry.
+	// Corruption recovery: prune global store and retry.
 	if isCorruptPnpmStore(stderr) {
-		_, _, _ = runCmdArgsUpdate(ctx, "pnpm", "store", "prune")
+		_, pruneStderr, pruneErr := runCmdArgsUpdate(ctx, "pnpm", "store", "prune")
+		if pruneErr != nil {
+			return adapters.Result{
+				Success: false,
+				Before:  before,
+				After:   before,
+				Error:   fmt.Errorf("pnpm store prune failed during recovery: %w (original error: %v)", pruneErr, err),
+				Stderr:  pruneStderr,
+			}, nil
+		}
 		_, stderr2, err2 := runCmdArgsUpdate(ctx, "pnpm", "update", "-g")
 		if err2 == nil {
 			after := commandOutput(ctx, "pnpm", "--version")

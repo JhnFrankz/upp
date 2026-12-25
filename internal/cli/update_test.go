@@ -2254,7 +2254,7 @@ func TestRunUpdate_PrivilegedManagerRowDecisions(t *testing.T) {
 		},
 		{
 			name:        "winget-like self row auto-proceeds",
-			mgr:         fakeManagerRow("winget", "winget upgrade winget", "winget upgrade <pkg>", nil, adapters.PolicyAlwaysUpdate),
+			mgr:         fakeManagerRow("winget", "winget upgrade --id Microsoft.AppInstaller --exact --accept-source-agreements --accept-package-agreements --disable-interactivity", "winget upgrade --id <pkg> --exact --accept-source-agreements --accept-package-agreements --disable-interactivity", nil, adapters.PolicyAlwaysUpdate),
 			wantPrompt:  false,
 			wantUpdated: true,
 		},
