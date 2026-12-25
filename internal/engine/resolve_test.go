@@ -406,8 +406,8 @@ func TestResolvingOwner_Helpers(t *testing.T) {
 		if pkg := OwnedPackage(dockerAdapter, "darwin"); pkg != "docker" {
 			t.Errorf("OwnedPackage(docker, darwin) = %q, want docker", pkg)
 		}
-		if pkg := OwnedPackage(dockerAdapter, "windows"); pkg != "Docker.Docker" {
-			t.Errorf("OwnedPackage(docker, windows) = %q, want Docker.Docker", pkg)
+		if pkg := OwnedPackage(dockerAdapter, "windows"); pkg != "Docker.DockerDesktop" {
+			t.Errorf("OwnedPackage(docker, windows) = %q, want Docker.DockerDesktop", pkg)
 		}
 
 		// go package names: on Linux hosts where /usr/bin/go is unmanaged

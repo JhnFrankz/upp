@@ -26,7 +26,7 @@ func TestWingetAndScoopCoalesceConcurrentQueries(t *testing.T) {
 			}
 			if name == "winget" && len(args) == 1 && args[0] == "upgrade" {
 				upgradeCalls.Add(1)
-				return "winget  Microsoft.AppInstaller  v1.8.2301  v1.8.2311  winget\ngh  GitHub.cli  2.45.0  2.46.0  winget\nDocker.Docker  Docker.Docker  4.28.0  4.29.0  winget\nGoLang.Go  GoLang.Go  1.22.0  1.22.1  winget\n", "", nil
+				return "winget  Microsoft.AppInstaller  v1.8.2301  v1.8.2311  winget\ngh  GitHub.cli  2.45.0  2.46.0  winget\nDocker Desktop  Docker.DockerDesktop  4.28.0  4.29.0  winget\nGoLang.Go  GoLang.Go  1.22.0  1.22.1  winget\n", "", nil
 			}
 			return orig(ctx, name, args...)
 		}
@@ -36,7 +36,7 @@ func TestWingetAndScoopCoalesceConcurrentQueries(t *testing.T) {
 		wg.Add(4)
 		go func() { defer wg.Done(); _, _ = w.Check(context.Background()) }()
 		go func() { defer wg.Done(); _, _ = w.CheckPackage(context.Background(), "GitHub.cli") }()
-		go func() { defer wg.Done(); _, _ = w.CheckPackage(context.Background(), "Docker.Docker") }()
+		go func() { defer wg.Done(); _, _ = w.CheckPackage(context.Background(), "Docker.DockerDesktop") }()
 		go func() { defer wg.Done(); _, _ = w.CheckPackage(context.Background(), "GoLang.Go") }()
 		wg.Wait()
 

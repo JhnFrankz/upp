@@ -22,7 +22,10 @@ func (a *BunAdapter) Check(ctx context.Context) (adapters.UpdateInfo, error) {
 		return adapters.UpdateInfo{}, fmt.Errorf("%w: bun is not installed", adapters.ErrNotInstalled)
 	}
 
-	current := commandOutput(ctx, "bun", "--version")
+	current, err := commandOutputErr(ctx, "bun", "--version")
+	if err != nil {
+		return adapters.UpdateInfo{}, err
+	}
 	if current == "" {
 		current = "unknown"
 	}

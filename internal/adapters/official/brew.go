@@ -44,8 +44,11 @@ func (a *BrewAdapter) Check(ctx context.Context) (adapters.UpdateInfo, error) {
 		return adapters.UpdateInfo{}, fmt.Errorf("%w: brew is not installed", adapters.ErrNotInstalled)
 	}
 
-	current := commandOutput(ctx, "brew", "--version")
-	current = extractVersionFromString(current)
+	out, err := commandOutputErr(ctx, "brew", "--version")
+	if err != nil {
+		return adapters.UpdateInfo{}, err
+	}
+	current := extractVersionFromString(out)
 
 	// brew doesn't have a direct "latest version" command for itself,
 	// but outdated packages can be checked.

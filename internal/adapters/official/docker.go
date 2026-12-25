@@ -32,8 +32,8 @@ func (a *DockerAdapter) Update(ctx context.Context, dryRun bool) (adapters.Resul
 var (
 	dockerManagerApt    = map[string]string{"linux": "apt", "macos": "brew", "windows": "winget"}
 	dockerManagerPacman = map[string]string{"linux": "pacman", "macos": "brew", "windows": "winget"}
-	dockerPkgApt        = map[string]string{"linux": "docker-ce", "macos": "docker", "windows": "Docker.Docker"}
-	dockerPkgPacman     = map[string]string{"linux": "docker", "macos": "docker", "windows": "Docker.Docker"}
+	dockerPkgApt        = map[string]string{"linux": "docker-ce", "macos": "docker", "windows": "Docker.DockerDesktop"}
+	dockerPkgPacman     = map[string]string{"linux": "docker", "macos": "docker", "windows": "Docker.DockerDesktop"}
 
 	dockerInfoApt = adapters.ToolInfo{
 		ID:             "docker",

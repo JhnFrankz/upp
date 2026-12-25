@@ -624,10 +624,10 @@ func TestUpdate(t *testing.T) {
 			fakes: execFakes{
 				lookPath: map[string]bool{"docker": true, "winget": true},
 				cmdArgs: map[string]fakeResult{
-					"docker":                    {stdout: "Docker version 26.1.4, build 5650f9b"},
-					"winget list Docker.Docker": {stdout: "Name  Id  Version  Source\n------\nDocker  Docker.Docker  26.1.4  winget\n"},
+					"docker":                           {stdout: "Docker version 26.1.4, build 5650f9b"},
+					"winget list Docker.DockerDesktop": {stdout: "Name  Id  Version  Source\n------\nDocker  Docker.DockerDesktop  26.1.4  winget\n"},
 				},
-				shell: map[string]fakeResult{"winget upgrade Docker.Docker": {}},
+				shell: map[string]fakeResult{"winget upgrade Docker.DockerDesktop": {}},
 			},
 			want: adapters.Result{Success: true, Before: "26.1.4", After: "26.1.4"},
 		},
@@ -2652,5 +2652,50 @@ func TestUpdatePackage_PacmanSkipsRemoteSyncAndVercmp(t *testing.T) {
 		if len(call) >= 1 && call[0] == "vercmp" {
 			t.Errorf("unexpected vercmp invocation during UpdatePackage: %v", call)
 		}
+	}
+}
+
+func TestExecuteUpdateCmd_AllowErr(t *testing.T) {
+	sentinel := errors.New("no applicable update")
+	otherErr := errors.New("network failure")
+	setExecFakes(t, execFakes{
+		shell: map[string]fakeResult{
+			"winget upgrade gh":     {err: sentinel},
+			"winget upgrade docker": {err: otherErr},
+		},
+	})
+
+	allow := func(err error) bool { return errors.Is(err, sentinel) }
+
+	res, err := executeUpdateCmd(context.Background(), updateExecConfig{
+		label:    "winget upgrade",
+		before:   "2.45.0",
+		cmd:      "winget",
+		args:     []string{"upgrade", "gh"},
+		allowErr: allow,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !res.Success || res.Before != "2.45.0" || res.After != "2.45.0" {
+		t.Errorf("allowErr true: got %+v, want Success=true Before=After=2.45.0", res)
+	}
+
+	res, err = executeUpdateCmd(context.Background(), updateExecConfig{
+		label:    "winget upgrade",
+		before:   "2.45.0",
+		cmd:      "winget",
+		args:     []string{"upgrade", "docker"},
+		allowErr: allow,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res.Success || !errors.Is(res.Error, otherErr) {
+		t.Errorf("allowErr false: got %+v, want Success=false wrapping otherErr", res)
+	}
+
+	if isWingetNoUpdateErr(sentinel) {
+		t.Errorf("isWingetNoUpdateErr(non-ExitError) = true, want false")
 	}
 }
