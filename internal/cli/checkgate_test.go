@@ -1,12 +1,15 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"strings"
 	"testing"
 
 	"github.com/JhnFrankz/upp/internal/adapters"
+	"github.com/JhnFrankz/upp/internal/config"
+	"github.com/JhnFrankz/upp/internal/engine"
 	"github.com/JhnFrankz/upp/internal/output"
 	"github.com/JhnFrankz/upp/internal/security"
 )
@@ -393,5 +396,52 @@ func TestNeedsCustomCheckConsent_OfficialNotNeutralized(t *testing.T) {
 	}
 	if !adapters.NeedsCustomCheckConsent(custom) {
 		t.Error("NeedsCustomCheckConsent(custom with && check_cmd) = false, want true")
+	}
+}
+
+func TestRunSequential_DryRunNeutralizesRiskyCustomCheck(t *testing.T) {
+	probeHome(t)
+	tests := []struct {
+		name     string
+		trust    security.TrustLevel
+		checkCmd string
+	}{
+		{"trusted medium check_cmd", security.TrustCustomTrusted, "echo 1.0 && touch /tmp/should-not-run"},
+		{"untrusted high check_cmd", security.TrustCustomUntrusted, "sh -c 'echo 1.0'"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			spy := &checkGateAdapter{
+				info: adapters.ToolInfo{
+					ID:           "risky-tool",
+					Name:         "risky-tool",
+					Trust:        tc.trust,
+					UpdatePolicy: adapters.PolicyAlwaysUpdate,
+					Kind:         adapters.KindTool,
+					CheckCommand: tc.checkCmd,
+				},
+			}
+			var out bytes.Buffer
+			r := output.NewRendererForced(&out, false, false, false, false)
+			eng := engine.New(&config.Config{}, "linux", engine.WithAdapters([]adapters.Adapter{spy}))
+			sess := NewUpdateSession(
+				context.Background(),
+				&GlobalFlags{CI: false},
+				&UpdateFlags{DryRun: true},
+				r,
+				eng,
+				[]adapters.Adapter{spy},
+				"linux",
+				strings.NewReader("y\n"),
+				&out,
+			)
+			if err := sess.RunSequential([]adapters.Adapter{spy}); err != nil {
+				t.Fatalf("RunSequential(DryRun=true) error = %v", err)
+			}
+			if spy.checkRan {
+				t.Fatalf("DryRun MUST NOT execute risky custom check_cmd %q", tc.checkCmd)
+			}
+		})
 	}
 }
