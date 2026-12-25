@@ -81,6 +81,7 @@ func setExecFakes(t *testing.T, f execFakes) {
 	origGoDownloadAndVerify := goDownloadAndVerifyFn
 	origGoExtractTarball := goExtractTarballFn
 	origGoTargetExists := goTargetExistsFn
+	origGoStageExists := goStageExistsFn
 	origRuntimeGOOS := runtimeGOOSFn
 
 	if f.goos != "" {
@@ -242,6 +243,7 @@ func setExecFakes(t *testing.T, f execFakes) {
 		}
 		return true
 	}
+	goStageExistsFn = func(string) bool { return false }
 
 	t.Cleanup(func() {
 		runCmdFn = origRunCmd
@@ -256,6 +258,7 @@ func setExecFakes(t *testing.T, f execFakes) {
 		goDownloadAndVerifyFn = origGoDownloadAndVerify
 		goExtractTarballFn = origGoExtractTarball
 		goTargetExistsFn = origGoTargetExists
+		goStageExistsFn = origGoStageExists
 		runtimeGOOSFn = origRuntimeGOOS
 		resetLinuxManagerCache()
 	})

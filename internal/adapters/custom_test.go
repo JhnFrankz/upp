@@ -881,3 +881,22 @@ func TestCustomAdapter_DelegatedClearsInertCommandPrivileges(t *testing.T) {
 		t.Errorf("delegated CustomAdapter.Info().Privileges = %v, want empty (inert command must not pollute manager risk)", ca.Info().Privileges)
 	}
 }
+
+type fakePkgCheckerOnly struct {
+	fakeNonPackageManager
+}
+
+func (f *fakePkgCheckerOnly) CheckPackage(context.Context, string) (UpdateInfo, error) {
+	return UpdateInfo{CurrentVersion: "1.0.0", LatestVersion: "1.0.0"}, nil
+}
+
+func TestCustomAdapter_DelegatedPackageCheckerClearsCheckCommand(t *testing.T) {
+	mgr := &fakePkgCheckerOnly{fakeNonPackageManager{name: "apt"}}
+	ca, err := NewCustomAdapterWithPackage("mytool", "mytool --update", "sudo mytool --version", "mytool", false, mgr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ca.Info().CheckCommand; got != "" {
+		t.Errorf("delegated PackageChecker CustomAdapter.Info().CheckCommand = %q, want empty", got)
+	}
+}

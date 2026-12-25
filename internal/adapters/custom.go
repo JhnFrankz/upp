@@ -226,6 +226,11 @@ func (c *CustomAdapter) buildInfo() ToolInfo {
 		// privileges must not pollute the delegated manager's risk decision.
 		info.Kind = KindTool
 		info.Privileges = nil
+		if _, ok := c.manager.(PackageChecker); ok {
+			// Delegated checks call PackageChecker.CheckPackage and never run
+			// c.checkCmd, so an unused `sudo` check_cmd must not trigger auth.
+			info.CheckCommand = ""
+		}
 		mgrID := c.manager.Name()
 		pkg := c.Package()
 		mgrPlatforms := c.manager.Info().Platforms

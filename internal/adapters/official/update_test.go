@@ -2699,3 +2699,36 @@ func TestExecuteUpdateCmd_AllowErr(t *testing.T) {
 		t.Errorf("isWingetNoUpdateErr(non-ExitError) = true, want false")
 	}
 }
+
+func TestGoUpdate_LinuxPreStageFailureSkipsCleanup(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Go atomic swap is Linux-specific")
+	}
+	var recordedCalls [][]string
+	setExecFakes(t, execFakes{
+		goos:         "linux",
+		goBinaryPath: "/usr/local/go/bin/go",
+		lookPath:     map[string]bool{"go": true},
+		cmdArgs:      map[string]fakeResult{"go": {stdout: "go version go1.22.0 linux/amd64"}},
+		recordedCmds: &recordedCalls,
+	})
+	baseFn := runCmdArgsUpdateFn
+	runCmdArgsUpdateFn = func(c context.Context, name string, args ...string) (string, string, error) {
+		if name == "sudo" && len(args) >= 1 && args[0] == "mv" {
+			recordedCalls = append(recordedCalls, append([]string{name}, args...))
+			return "", "", errors.New("sudo canceled")
+		}
+		return baseFn(c, name, args...)
+	}
+
+	res, err := (&GoAdapter{}).Update(context.Background(), false)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res.Success {
+		t.Fatal("expected failure on pre-stage sudo mv error")
+	}
+	if len(recordedCalls) != 1 {
+		t.Fatalf("recorded sudo calls = %v, want exactly 1 (no cleanupStage retry)", recordedCalls)
+	}
+}

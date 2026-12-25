@@ -82,6 +82,137 @@ func splitShellSegments(cmd string) []shellSegment {
 		}
 	}
 	flush(len(cmd))
+	if strings.ContainsRune(cmd, '`') {
+		for _, sub := range extractBacktickSubexprs(cmd, 0) {
+			segs = append(segs, splitShellSegmentsNoBacktick(sub)...)
+		}
+	}
+	return segs
+}
+
+// extractBacktickSubexprs collects command-substitution bodies inside unescaped
+// backticks outside single quotes (backticks execute both unquoted and inside
+// double quotes in POSIX shells).
+func extractBacktickSubexprs(cmd string, depth int) []string {
+	if depth > 4 || !strings.ContainsRune(cmd, '`') {
+		return nil
+	}
+	var subs []string
+	var quote byte
+	for i := 0; i < len(cmd); i++ {
+		ch := cmd[i]
+		if quote == '\'' {
+			if ch == '\'' {
+				quote = 0
+			}
+			continue
+		}
+		if ch == '\\' && i+1 < len(cmd) {
+			i++
+			continue
+		}
+		if quote == 0 && ch == '\'' {
+			quote = '\''
+			continue
+		}
+		if ch == '"' {
+			if quote == '"' {
+				quote = 0
+			} else {
+				quote = '"'
+			}
+			continue
+		}
+		if ch == '`' {
+			start := i + 1
+			j := start
+			for j < len(cmd) {
+				if cmd[j] == '\\' && j+1 < len(cmd) {
+					j += 2
+					continue
+				}
+				if cmd[j] == '`' {
+					break
+				}
+				j++
+			}
+			if j < len(cmd) {
+				inner := strings.TrimSpace(cmd[start:j])
+				if inner != "" {
+					subs = append(subs, inner)
+				}
+				i = j
+			}
+		}
+	}
+	return subs
+}
+
+func splitShellSegmentsNoBacktick(cmd string) []shellSegment {
+	var segs []shellSegment
+	var quote byte
+	start := 0
+
+	flush := func(end int) {
+		raw := strings.TrimSpace(cmd[start:end])
+		if raw == "" {
+			return
+		}
+		tokens := platform.TokenizeShellCommand(raw)
+		if len(tokens) > 0 {
+			segs = append(segs, shellSegment{raw: raw, tokens: tokens})
+		}
+	}
+
+	for i := 0; i < len(cmd); i++ {
+		ch := cmd[i]
+		if quote != 0 {
+			if ch == quote {
+				quote = 0
+				continue
+			}
+			if quote == '"' && ch == '\\' && i+1 < len(cmd) {
+				i++
+			}
+			continue
+		}
+		if ch == '\'' || ch == '"' {
+			quote = ch
+			continue
+		}
+		if ch == '\\' && i+1 < len(cmd) {
+			i++
+			continue
+		}
+		switch ch {
+		case ';', '\n', '(', ')', '{', '}':
+			flush(i)
+			start = i + 1
+		case '&':
+			if i+1 < len(cmd) && cmd[i+1] == '&' {
+				flush(i)
+				i++
+				start = i + 1
+				continue
+			}
+			if i+1 < len(cmd) && cmd[i+1] == '>' {
+				i++
+				continue
+			}
+			if i > 0 && (cmd[i-1] == '>' || cmd[i-1] == '<' || cmd[i-1] == '|') {
+				continue
+			}
+			flush(i)
+			start = i + 1
+		case '|':
+			flush(i)
+			if i+1 < len(cmd) && (cmd[i+1] == '|' || cmd[i+1] == '&') {
+				i++
+			}
+			start = i + 1
+		}
+	}
+	flush(len(cmd))
 	return segs
 }
 
@@ -129,6 +260,35 @@ func skipCommandPrefixes(tokens []string) (idx int, payloads []string) {
 				if strings.HasPrefix(next, "--split-string=") {
 					payloads = append(payloads, strings.TrimPrefix(next, "--split-string="))
 					i++
+					continue
+				}
+				if strings.HasPrefix(next, "-") && !strings.HasPrefix(next, "--") && len(next) > 1 {
+					flags := next[1:]
+					consumedNext := false
+					for k := 0; k < len(flags); k++ {
+						switch flags[k] {
+						case 'S':
+							if k < len(flags)-1 {
+								payloads = append(payloads, flags[k+1:])
+							} else {
+								if i+1 < len(tokens) {
+									payloads = append(payloads, tokens[i+1])
+								}
+								consumedNext = true
+							}
+							k = len(flags)
+						case 'u', 'C':
+							if k == len(flags)-1 {
+								consumedNext = true
+							}
+							k = len(flags)
+						}
+					}
+					if consumedNext {
+						i += 2
+					} else {
+						i++
+					}
 					continue
 				}
 				if strings.HasPrefix(next, "-") {
@@ -222,6 +382,33 @@ func skipCommandPrefixes(tokens []string) (idx int, payloads []string) {
 				if next == "-c" || next == "-l" {
 					i++
 					continue
+				}
+				if strings.HasPrefix(next, "-") && !strings.HasPrefix(next, "--") && len(next) > 1 {
+					flags := next[1:]
+					valid := true
+					consumedNext := false
+					for k := 0; k < len(flags); k++ {
+						switch flags[k] {
+						case 'c', 'l':
+							continue
+						case 'a':
+							if k == len(flags)-1 {
+								consumedNext = true
+							}
+							k = len(flags)
+						default:
+							valid = false
+							k = len(flags)
+						}
+					}
+					if valid {
+						if consumedNext {
+							i += 2
+						} else {
+							i++
+						}
+						continue
+					}
 				}
 				break
 			}
@@ -465,11 +652,28 @@ func isShellOrInterpreterExec(tokens []string, idx int) (bool, []string) {
 				if arg == "--" {
 					break
 				}
-				if arg == "-c" || arg == "-e" {
+				if arg == "-c" || arg == "-e" || arg == "--eval" {
 					if i+1 < len(args) {
 						return true, []string{args[i+1]}
 					}
 					return true, nil
+				}
+				if strings.HasPrefix(arg, "--eval=") {
+					return true, []string{strings.TrimPrefix(arg, "--eval=")}
+				}
+				if strings.HasPrefix(arg, "-") && !strings.HasPrefix(arg, "--") && len(arg) > 1 {
+					flags := arg[1:]
+					for k := 0; k < len(flags); k++ {
+						if flags[k] == 'c' || flags[k] == 'e' {
+							if k < len(flags)-1 {
+								return true, []string{flags[k+1:]}
+							}
+							if i+1 < len(args) {
+								return true, []string{args[i+1]}
+							}
+							return true, nil
+						}
+					}
 				}
 			}
 		}

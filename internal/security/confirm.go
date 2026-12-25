@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"reflect"
 	"strings"
 	"sync"
 )
@@ -153,14 +154,12 @@ func promptUser(cfg ConfirmConfig) ConfirmDecision {
 		if ctx.Err() != nil {
 			return ConfirmCanceled
 		}
-		lineCh := make(chan string, 1)
-		go func() {
-			lineCh <- readPromptLine(reader, maxPromptInputBytes)
-		}()
+		entry, lineCh := acquirePromptLineChan(reader, maxPromptInputBytes)
 		select {
 		case <-ctx.Done():
 			return ConfirmCanceled
 		case raw := <-lineCh:
+			clearPromptPending(entry, lineCh)
 			input := strings.TrimSpace(strings.ToLower(raw))
 			if input == "y" || input == "yes" {
 				return ConfirmProceed
@@ -177,14 +176,94 @@ func promptUser(cfg ConfirmConfig) ConfirmDecision {
 	return ConfirmDeny
 }
 
+type promptReaderEntry struct {
+	source  io.Reader
+	br      *bufio.Reader
+	pending chan string
+}
+
 var (
-	promptReaderMu   sync.Mutex
-	lastPromptSource io.Reader
-	lastPromptBuf    *bufio.Reader
+	promptReaderMu sync.Mutex
+	promptEntries  []*promptReaderEntry
 )
 
+func sameReader(a, b io.Reader) bool {
+	ta := reflect.TypeOf(a)
+	tb := reflect.TypeOf(b)
+	if ta == nil || tb == nil || ta != tb || !ta.Comparable() {
+		return false
+	}
+	return a == b
+}
+
+func getPromptEntryLocked(reader io.Reader, maxBytes int) *promptReaderEntry {
+	for _, e := range promptEntries {
+		if sameReader(e.source, reader) {
+			return e
+		}
+	}
+	if len(promptEntries) > 16 {
+		kept := promptEntries[:0]
+		for _, e := range promptEntries {
+			if e.pending != nil {
+				kept = append(kept, e)
+			}
+		}
+		promptEntries = kept
+	}
+	e := &promptReaderEntry{source: reader}
+	if _, ok := reader.(io.ByteReader); !ok {
+		e.br = bufio.NewReaderSize(reader, maxBytes)
+	}
+	promptEntries = append(promptEntries, e)
+	return e
+}
+
+func acquirePromptLineChan(reader io.Reader, maxBytes int) (*promptReaderEntry, chan string) {
+	promptReaderMu.Lock()
+	defer promptReaderMu.Unlock()
+
+	entry := getPromptEntryLocked(reader, maxBytes)
+	if entry.pending != nil {
+		return entry, entry.pending
+	}
+	ch := make(chan string, 1)
+	entry.pending = ch
+	go func() {
+		ch <- readPromptLineFromEntry(entry, maxBytes)
+	}()
+	return entry, ch
+}
+
+func clearPromptPending(entry *promptReaderEntry, ch chan string) {
+	promptReaderMu.Lock()
+	if entry.pending == ch {
+		entry.pending = nil
+	}
+	promptReaderMu.Unlock()
+}
+
 func readPromptLine(reader io.Reader, maxBytes int) string {
-	if br, ok := reader.(io.ByteReader); ok {
+	promptReaderMu.Lock()
+	entry := getPromptEntryLocked(reader, maxBytes)
+	if entry.pending != nil {
+		ch := entry.pending
+		promptReaderMu.Unlock()
+		raw := <-ch
+		clearPromptPending(entry, ch)
+		return raw
+	}
+	ch := make(chan string, 1)
+	entry.pending = ch
+	promptReaderMu.Unlock()
+
+	raw := readPromptLineFromEntry(entry, maxBytes)
+	clearPromptPending(entry, ch)
+	return raw
+}
+
+func readPromptLineFromEntry(entry *promptReaderEntry, maxBytes int) string {
+	if br, ok := entry.source.(io.ByteReader); ok {
 		buf := make([]byte, 0, 16)
 		sawEnd := false
 		for len(buf) < maxBytes {
@@ -213,20 +292,12 @@ func readPromptLine(reader io.Reader, maxBytes int) string {
 		return string(buf)
 	}
 
-	promptReaderMu.Lock()
-	if reader != lastPromptSource {
-		lastPromptSource = reader
-		lastPromptBuf = bufio.NewReaderSize(reader, maxBytes)
-	}
-	br := lastPromptBuf
-	promptReaderMu.Unlock()
-
-	line, err := br.ReadSlice('\n')
+	line, err := entry.br.ReadSlice('\n')
 	if errors.Is(err, bufio.ErrBufferFull) {
 		// Drain the rest of the overlong line so trailing bytes do not
 		// contaminate the next confirmation prompt.
 		for errors.Is(err, bufio.ErrBufferFull) {
-			_, err = br.ReadSlice('\n')
+			_, err = entry.br.ReadSlice('\n')
 		}
 		return ""
 	}
