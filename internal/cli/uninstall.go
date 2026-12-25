@@ -172,9 +172,12 @@ func runUninstall(ctx context.Context, gf *GlobalFlags, flags UninstallFlags, ou
 	if !flags.Yes {
 		presentUninstallPlan(r, targets)
 		_, _ = fmt.Fprint(out, "Proceed with uninstallation? [y/N]: ")
-		confirmed, err := confirmYesNo(deps.stdin)
+		confirmed, err := confirmYesNoCtx(ctx, deps.stdin)
 		if err != nil {
 			_, _ = fmt.Fprintln(out)
+		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return err
 		}
 		if err != nil || !confirmed {
 			r.UninstallCanceled()

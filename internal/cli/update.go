@@ -145,6 +145,9 @@ func runUpdateContext(ctx context.Context, gf *GlobalFlags, uf *UpdateFlags, dep
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	if gf != nil && gf.CI {
+		ctx = adapters.WithNonInteractive(ctx)
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}

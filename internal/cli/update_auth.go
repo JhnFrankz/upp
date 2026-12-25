@@ -37,10 +37,14 @@ func (s *UpdateSession) AuthorizeChecks(adapterList []adapters.Adapter) ([]adapt
 		return nil, fmt.Errorf("update session is nil")
 	}
 	s.ensureDefaults()
-	return authorizeChecks(s.GlobalFlags, adapterList, s.Renderer, s.In, s.Out)
+	return authorizeChecksCtx(s.Ctx, s.GlobalFlags, adapterList, s.Renderer, s.In, s.Out)
 }
 
-// authorizeChecks neutralizes the check of every adapter whose declared check
+func authorizeChecks(gf *GlobalFlags, adapterList []adapters.Adapter, r output.LogPresenter, in io.Reader, out io.Writer) ([]adapters.Adapter, error) {
+	return authorizeChecksCtx(context.Background(), gf, adapterList, r, in, out)
+}
+
+// authorizeChecksCtx neutralizes the check of every adapter whose declared check
 // command needs consent that was not granted.
 //
 // A custom tool's check command is arbitrary shell, so it is gated by its real
@@ -48,9 +52,14 @@ func (s *UpdateSession) AuthorizeChecks(adapterList []adapters.Adapter) ([]adapt
 // gate). Interactive runs prompt through security.ConfirmAction; --ci denies
 // with a non-zero error. A denial neutralizes only that check: the tool still
 // reports as detected with an unknown version, and the run continues.
-func authorizeChecks(gf *GlobalFlags, adapterList []adapters.Adapter, r output.LogPresenter, in io.Reader, out io.Writer) ([]adapters.Adapter, error) {
+func authorizeChecksCtx(ctx context.Context, gf *GlobalFlags, adapterList []adapters.Adapter, r output.LogPresenter, in io.Reader, out io.Writer) ([]adapters.Adapter, error) {
 	authorized := make([]adapters.Adapter, 0, len(adapterList))
 	for _, a := range adapterList {
+		if ctx != nil {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
 		// Official adapters never declare arbitrary custom check commands, and
 		// custom adapters delegating to a manager PackageChecker never execute
 		// their check_cmd shell command.
@@ -62,6 +71,7 @@ func authorizeChecks(gf *GlobalFlags, adapterList []adapters.Adapter, r output.L
 		info := a.Info()
 
 		decision := security.ConfirmAction(security.ConfirmConfig{
+			Context:    ctx,
 			ToolName:   info.Name,
 			TrustLevel: info.Trust,
 			RiskLevel:  security.ClassifyCommand(info.CheckCommand),
@@ -74,6 +84,11 @@ func authorizeChecks(gf *GlobalFlags, adapterList []adapters.Adapter, r output.L
 		})
 
 		switch decision {
+		case security.ConfirmCanceled:
+			if ctx != nil && ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, context.Canceled
 		case security.ConfirmError:
 			return nil, fmt.Errorf(
 				"tool %q: check command requires confirmation and cannot run in --ci mode: %s",

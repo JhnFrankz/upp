@@ -2,6 +2,7 @@ package security
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -24,10 +25,13 @@ const (
 	ConfirmAuto ConfirmDecision = 2
 	// ConfirmProceed means the user approved the action.
 	ConfirmProceed ConfirmDecision = 3
+	// ConfirmCanceled means the prompt's context was canceled before an answer arrived.
+	ConfirmCanceled ConfirmDecision = 4
 )
 
 // ConfirmConfig holds the parameters for a confirmation prompt.
 type ConfirmConfig struct {
+	Context    context.Context // optional cancellation context for interactive prompts
 	ToolName   string
 	TrustLevel TrustLevel // typed: official, custom-trusted, custom-untrusted
 	RiskLevel  RiskLevel
@@ -144,6 +148,27 @@ func promptUser(cfg ConfirmConfig) ConfirmDecision {
 	}
 
 	const maxPromptInputBytes = 4096
+	ctx := cfg.Context
+	if ctx != nil {
+		if ctx.Err() != nil {
+			return ConfirmCanceled
+		}
+		lineCh := make(chan string, 1)
+		go func() {
+			lineCh <- readPromptLine(reader, maxPromptInputBytes)
+		}()
+		select {
+		case <-ctx.Done():
+			return ConfirmCanceled
+		case raw := <-lineCh:
+			input := strings.TrimSpace(strings.ToLower(raw))
+			if input == "y" || input == "yes" {
+				return ConfirmProceed
+			}
+			return ConfirmDeny
+		}
+	}
+
 	input := strings.TrimSpace(strings.ToLower(readPromptLine(reader, maxPromptInputBytes)))
 	if input == "y" || input == "yes" {
 		return ConfirmProceed
@@ -189,17 +214,19 @@ func readPromptLine(reader io.Reader, maxBytes int) string {
 	}
 
 	promptReaderMu.Lock()
-	defer promptReaderMu.Unlock()
 	if reader != lastPromptSource {
 		lastPromptSource = reader
 		lastPromptBuf = bufio.NewReaderSize(reader, maxBytes)
 	}
-	line, err := lastPromptBuf.ReadSlice('\n')
+	br := lastPromptBuf
+	promptReaderMu.Unlock()
+
+	line, err := br.ReadSlice('\n')
 	if errors.Is(err, bufio.ErrBufferFull) {
 		// Drain the rest of the overlong line so trailing bytes do not
 		// contaminate the next confirmation prompt.
 		for errors.Is(err, bufio.ErrBufferFull) {
-			_, err = lastPromptBuf.ReadSlice('\n')
+			_, err = br.ReadSlice('\n')
 		}
 		return ""
 	}

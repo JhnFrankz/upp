@@ -430,9 +430,11 @@ func DelegatedUpdate(ctx context.Context, a adapters.Adapter, dryRun bool) (adap
 const defaultQueryCacheTTL = 5 * time.Second
 
 type queryCall struct {
-	done chan struct{}
-	out  string
-	err  error
+	done    chan struct{}
+	cancel  context.CancelFunc
+	waiters int
+	out     string
+	err     error
 }
 
 // coalescedQuery deduplicates concurrent executions of an expensive read-only
@@ -456,23 +458,24 @@ func (q *coalescedQuery) run(ctx context.Context, fn func(context.Context) (stri
 	}
 	if q.inflight != nil {
 		call := q.inflight
+		call.waiters++
 		q.mu.Unlock()
-		select {
-		case <-call.done:
-			return call.out, call.err
-		case <-ctx.Done():
-			return "", ctx.Err()
-		}
+		return q.awaitCall(ctx, call)
 	}
-	call := &queryCall{done: make(chan struct{})}
+	fnCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), adapters.CheckTimeout)
+	call := &queryCall{
+		done:    make(chan struct{}),
+		cancel:  cancel,
+		waiters: 1,
+	}
 	q.inflight = call
 	q.mu.Unlock()
 
-	// Detach cancellation from caller A so an early caller abort does not kill
-	// the shared query for still-waiting callers, while bounding total runtime.
-	// Run fn in a goroutine so caller A also unblocks immediately on ctx.Done().
+	// Share one in-flight call across concurrent waiters; cancel only when the
+	// last waiter aborts (ref-counted in awaitCall) so an individual caller
+	// canceling does not disrupt peers, while Ctrl+C of all callers cleanly
+	// terminates the child process instead of orphaning it.
 	go func() {
-		fnCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), adapters.CheckTimeout)
 		defer cancel()
 
 		var (
@@ -504,10 +507,38 @@ func (q *coalescedQuery) run(ctx context.Context, fn func(context.Context) (stri
 		finished = true
 	}()
 
+	return q.awaitCall(ctx, call)
+}
+
+func (q *coalescedQuery) awaitCall(ctx context.Context, call *queryCall) (string, error) {
 	select {
 	case <-call.done:
 		return call.out, call.err
 	case <-ctx.Done():
+		q.mu.Lock()
+		call.waiters--
+		var cancel context.CancelFunc
+		if call.waiters == 0 {
+			if q.inflight == call {
+				q.inflight = nil
+			}
+			cancel = call.cancel
+		}
+		q.mu.Unlock()
+		if cancel != nil {
+			cancel()
+			timer := time.NewTimer(6 * time.Second)
+			select {
+			case <-call.done:
+			case <-timer.C:
+			}
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+		}
 		return "", ctx.Err()
 	}
 }

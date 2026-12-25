@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -72,6 +73,27 @@ func TestDoctorCommand_WarningsOnly(t *testing.T) {
 	out := buf.String()
 	if !strings.Contains(out, "Results: 0 passed, 1 warnings, 0 errors.") {
 		t.Errorf("output missing summary, got:\n%s", out)
+	}
+}
+
+func TestDoctorCommand_ReturnsContextCanceled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	var buf bytes.Buffer
+	testDeps := doctorDeps{
+		diagnose: func(c context.Context, deps doctor.DoctorDeps) []doctor.CheckResult {
+			cancel()
+			return []doctor.CheckResult{
+				{Category: "Network", Name: "Upstream", Status: doctor.SeverityWarn, Message: "canceled"},
+			}
+		},
+	}
+
+	err := runDoctor(ctx, &GlobalFlags{Quiet: true}, &buf, testDeps)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("runDoctor() err = %v, want context.Canceled", err)
+	}
+	if strings.Contains(buf.String(), "all checks passed") {
+		t.Errorf("quiet doctor must not print 'all checks passed' when canceled, got:\n%s", buf.String())
 	}
 }
 

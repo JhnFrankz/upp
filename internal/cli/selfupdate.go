@@ -165,9 +165,16 @@ func runSelfUpdate(ctx context.Context, gf *GlobalFlags, version string, deps se
 		return fmt.Errorf("%w; run upp self-update in a terminal", selfupdate.ErrNotTTY)
 	}
 
-	if !confirmReplace(r, deps.stdin, formatVersion(current), rel.Tag, target) {
+	confirmed, err := confirmReplaceCtx(ctx, r, deps.stdin, formatVersion(current), rel.Tag, target)
+	if err != nil {
+		return err
+	}
+	if !confirmed {
 		_, _ = fmt.Fprintln(out, "Self-update canceled — no changes made.")
 		return nil // declined: nothing modified, exit 0 (spec R7)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 
 	if err := selfupdate.Replace(execPath, newPath); err != nil {
@@ -182,19 +189,21 @@ func formatVersion(v selfupdate.Version) string {
 	return fmt.Sprintf("v%d.%d.%d", v.Tag[0], v.Tag[1], v.Tag[2])
 }
 
-// confirmReplace shows the dedicated self-update prompt (design D8 —
+// confirmReplaceCtx shows the dedicated self-update prompt (design D8 —
 // NOT security.ConfirmAction, which auto-proceeds for official tools)
-// and returns true only on an explicit y/yes answer. The prompt shows
-// current → latest versions and the resolved binary path, and is never
-// suppressed by --quiet.
-func confirmReplace(r output.SelfUpdatePresenter, stdin io.Reader, current, latest, target string) bool {
+// and returns true only on an explicit y/yes answer. It unblocks immediately
+// when ctx is canceled and returns ctx.Err().
+func confirmReplaceCtx(ctx context.Context, r output.SelfUpdatePresenter, stdin io.Reader, current, latest, target string) (bool, error) {
 	r.SelfUpdatePrompt(current, latest, target)
 	reader := stdin
 	if reader == nil {
 		reader = os.Stdin
 	}
-	confirmed, err := confirmYesNo(reader)
-	return err == nil && confirmed
+	confirmed, err := confirmYesNoCtx(ctx, reader)
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false, err
+	}
+	return err == nil && confirmed, nil
 }
 
 // stdinIsTTY reports whether stdin is an interactive terminal.

@@ -2,6 +2,7 @@ package security
 
 import (
 	"bufio"
+	"context"
 	"io"
 	"strings"
 	"testing"
@@ -554,5 +555,31 @@ func TestConfirmAction_CustomTrustedMedium_CheckCmdCI(t *testing.T) {
 	})
 	if got != ConfirmError {
 		t.Errorf("ConfirmAction(trusted medium check_cmd in CI) = %v, want ConfirmError", got)
+	}
+}
+
+func TestConfirmAction_ContextCanceledUnblocksPrompt(t *testing.T) {
+	// Not parallel: *io.PipeReader uses shared package-level lastPromptBuf state.
+	pr, pw := io.Pipe()
+	defer func() { _ = pw.Close() }()
+	defer func() { _ = pr.Close() }()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan ConfirmDecision, 1)
+	go func() {
+		done <- ConfirmAction(ConfirmConfig{
+			Context:    ctx,
+			ToolName:   "mytool",
+			TrustLevel: TrustCustomUntrusted,
+			RiskLevel:  RiskHigh,
+			Command:    "sudo mytool",
+			Reader:     pr,
+			Writer:     io.Discard,
+		})
+	}()
+	cancel()
+
+	if got := <-done; got != ConfirmCanceled {
+		t.Fatalf("ConfirmAction(canceled ctx) = %v, want ConfirmCanceled", got)
 	}
 }

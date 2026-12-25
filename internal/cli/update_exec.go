@@ -102,8 +102,13 @@ func (s *UpdateSession) ExecutePlannedUpdate(p engine.PlannedUpdate, a adapters.
 		s.Renderer.Progress("Updating", index, total, info.Name)
 	}
 
+	ctx := s.Ctx
+	if s.GlobalFlags.CI {
+		ctx = adapters.WithNonInteractive(ctx)
+	}
 	riskLevel := security.ClassifyCommand(p.RiskCommand)
 	decision := security.ConfirmAction(security.ConfirmConfig{
+		Context:     ctx,
 		ToolName:    p.ToolName,
 		TrustLevel:  p.Trust,
 		RiskLevel:   riskLevel,
@@ -117,6 +122,16 @@ func (s *UpdateSession) ExecutePlannedUpdate(p engine.PlannedUpdate, a adapters.
 	})
 
 	switch decision {
+	case security.ConfirmCanceled:
+		err := context.Canceled
+		if ctx != nil && ctx.Err() != nil {
+			err = ctx.Err()
+		}
+		return output.ToolResult{
+			Name:   p.ToolName,
+			Status: output.StatusFailed,
+			Error:  err,
+		}
 	case security.ConfirmDeny:
 		return output.ToolResult{
 			Name:   p.ToolName,
@@ -135,7 +150,7 @@ func (s *UpdateSession) ExecutePlannedUpdate(p engine.PlannedUpdate, a adapters.
 	if p.ManagerID != "" && p.PackageName != "" {
 		owner := engine.AdapterByID(p.ManagerID, s.allAdaptersArg()...)
 		if updater, ok := owner.(adapters.PackageUpdater); ok {
-			result, updateErr = updater.UpdatePackage(s.Ctx, p.PackageName)
+			result, updateErr = updater.UpdatePackage(ctx, p.PackageName)
 		} else if s.AllAdapters != nil && !isCustomAdapter(a) {
 			return output.ToolResult{
 				Name:   p.ToolName,
@@ -143,7 +158,7 @@ func (s *UpdateSession) ExecutePlannedUpdate(p engine.PlannedUpdate, a adapters.
 				Error:  fmt.Errorf("manager %q is unavailable or disabled in configuration; disable %q or enable %q", p.ManagerID, p.ToolID, p.ManagerID),
 			}
 		} else {
-			result, updateErr = a.Update(s.Ctx, false)
+			result, updateErr = a.Update(ctx, false)
 		}
 	} else if s.AllAdapters != nil && !isCustomAdapter(a) {
 		if declaredMgr := lookupDeclaredManager(info.Manager, s.OSName); declaredMgr != "" {
@@ -153,9 +168,9 @@ func (s *UpdateSession) ExecutePlannedUpdate(p engine.PlannedUpdate, a adapters.
 				Error:  fmt.Errorf("manager %q is disabled in configuration; disable %q or enable %q", declaredMgr, p.ToolID, declaredMgr),
 			}
 		}
-		result, updateErr = a.Update(s.Ctx, false)
+		result, updateErr = a.Update(ctx, false)
 	} else {
-		result, updateErr = a.Update(s.Ctx, false)
+		result, updateErr = a.Update(ctx, false)
 	}
 
 	if updateErr != nil {
@@ -167,6 +182,8 @@ func (s *UpdateSession) ExecutePlannedUpdate(p engine.PlannedUpdate, a adapters.
 		if errMsg == nil {
 			if errors.Is(updateErr, context.DeadlineExceeded) {
 				errMsg = engine.TimeoutErr(p.ToolName, "update", updateErr)
+			} else if errors.Is(updateErr, context.Canceled) {
+				errMsg = updateErr
 			} else {
 				errMsg = fmt.Errorf("update failed")
 			}
