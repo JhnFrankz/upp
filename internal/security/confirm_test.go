@@ -1,6 +1,7 @@
 package security
 
 import (
+	"bufio"
 	"io"
 	"strings"
 	"testing"
@@ -496,6 +497,40 @@ func TestReadPromptLine_OverlongDrainsLine(t *testing.T) {
 	cfg2.Command = "sudo tool2"
 	if got := ConfirmAction(cfg2); got != ConfirmDeny {
 		t.Errorf("second ConfirmAction(after overlong) = %v, want ConfirmDeny (trailing bytes leaked)", got)
+	}
+}
+
+func TestReadPromptLine_OverlongDrainsLine_ByteReader(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		newReader func(s string) io.Reader
+	}{
+		{"bufio.Reader", func(s string) io.Reader { return bufio.NewReader(strings.NewReader(s)) }},
+		{"strings.Reader", func(s string) io.Reader { return strings.NewReader(s) }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			src := tt.newReader(strings.Repeat("a", 5000) + "y\nn\n")
+			cfg1 := ConfirmConfig{
+				ToolName:   "tool1",
+				TrustLevel: TrustCustomUntrusted,
+				RiskLevel:  RiskHigh,
+				Command:    "sudo tool1",
+				Reader:     src,
+				Writer:     io.Discard,
+			}
+			if got := ConfirmAction(cfg1); got != ConfirmDeny {
+				t.Errorf("first ConfirmAction(overlong) = %v, want ConfirmDeny", got)
+			}
+			cfg2 := cfg1
+			cfg2.ToolName = "tool2"
+			cfg2.Command = "sudo tool2"
+			if got := ConfirmAction(cfg2); got != ConfirmDeny {
+				t.Errorf("second ConfirmAction(after overlong) = %v, want ConfirmDeny (trailing bytes leaked)", got)
+			}
+		})
 	}
 }
 

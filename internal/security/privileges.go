@@ -2,6 +2,7 @@ package security
 
 import (
 	"regexp"
+	"strings"
 	"sync"
 
 	"github.com/JhnFrankz/upp/internal/platform"
@@ -116,6 +117,22 @@ func DetectPrivileges(cmd string) []string {
 	}
 	if platform.ContainsFold(cmd, "admin") && getReAdmin().MatchString(cmd) {
 		privs = append(privs, "admin")
+	}
+
+	// Tokenized pass catches quote-split escalators (e.g. s'u'do), backslash
+	// escapes (\su, s\udo), and inline shell/env payloads (sh -c "su -c id",
+	// bash -lc "sudo id", powershell -command "su -c id", env --split-string=...).
+	if strings.ContainsAny(cmd, `'"\-/`) {
+		seen := make(map[string]bool, len(privs))
+		for _, p := range privs {
+			seen[p] = true
+		}
+		for _, p := range extractInlinePrivileges(cmd, 0) {
+			if !seen[p] {
+				seen[p] = true
+				privs = append(privs, p)
+			}
+		}
 	}
 	return privs
 }

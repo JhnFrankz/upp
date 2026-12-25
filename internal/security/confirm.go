@@ -161,15 +161,29 @@ var (
 func readPromptLine(reader io.Reader, maxBytes int) string {
 	if br, ok := reader.(io.ByteReader); ok {
 		buf := make([]byte, 0, 16)
+		sawEnd := false
 		for len(buf) < maxBytes {
 			b, err := br.ReadByte()
 			if err != nil {
+				sawEnd = true
 				break
 			}
 			if b == '\n' {
+				sawEnd = true
 				break
 			}
 			buf = append(buf, b)
+		}
+		if !sawEnd {
+			// Drain the rest of the overlong line so trailing bytes do not
+			// contaminate the next confirmation prompt.
+			for {
+				b, err := br.ReadByte()
+				if err != nil || b == '\n' {
+					break
+				}
+			}
+			return ""
 		}
 		return string(buf)
 	}

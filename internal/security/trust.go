@@ -120,11 +120,11 @@ func ClassifyCommand(cmd string) RiskLevel {
 		}
 	}
 
-	// 2. Pattern matching — pipe to shell, process substitution, or destructive
-	// rm flag permutations are always high risk. Evaluated before medium-risk
-	// keywords so compound commands with medium-risk verbs that pipe into a
-	// shell or run destructive rm correctly evaluate to RiskHigh.
-	if hasPipeToShell(cmd) || hasProcessSubstitution(cmd) || hasDestructiveRm(cmd) {
+	// 2. Pattern matching — pipe to shell, process substitution, destructive
+	// commands (tokenized/unquoted), quote-split/backslash obfuscation, or
+	// inline shell/interpreter wrappers (sh -c, cmd /c, powershell -c/-enc,
+	// python -c, etc.) are always high risk.
+	if hasPipeToShell(cmd) || hasProcessSubstitution(cmd) || hasDestructiveOrWrapperCommand(cmd, 0) {
 		return RiskHigh
 	}
 
@@ -159,68 +159,35 @@ func hasProcessSubstitution(cmd string) bool {
 	return strings.Contains(cmd, "<(") || strings.Contains(cmd, ">(")
 }
 
-// hasDestructiveRm detects destructive rm invocations across flag permutations
-// (e.g. rm -fr, rm -r -f, rm --recursive --force, rm -R /) without matching
-// benign identifiers that merely contain "rm" (e.g. terraform -rf, rmtool -fr).
-func hasDestructiveRm(cmd string) bool {
-	if !containsWordFold(cmd, "rm") {
+// hasDestructiveOrWrapperCommand inspects tokenized shell segments for
+// quote-split/backslash obfuscation, inline shell/interpreter execution
+// wrappers (sh -c, cmd /c, powershell -c/-enc, python -c, node -e), and
+// destructive Unix/Windows commands (rm, rmdir/rd, del/erase).
+func hasDestructiveOrWrapperCommand(cmd string, depth int) bool {
+	if depth > 4 || cmd == "" {
 		return false
 	}
-	segments := strings.FieldsFunc(cmd, func(r rune) bool {
-		return r == ';' || r == '&' || r == '|' || r == '\n' || r == '(' || r == ')'
-	})
-	for _, seg := range segments {
-		fields := strings.Fields(seg)
-		i := 0
-		for i < len(fields) {
-			tok := fields[i]
-			if isEnvAssignment(tok) {
-				i++
-				continue
-			}
-			base := commandBaseName(tok)
-			if base == "command" || base == "exec" || base == "builtin" || base == "env" {
-				i++
-				continue
-			}
-			break
-		}
-		if i >= len(fields) || commandBaseName(fields[i]) != "rm" {
-			continue
-		}
-		var recursive, force, targetsAbs, afterDashDash bool
-		for _, arg := range fields[i+1:] {
-			if !afterDashDash && arg == "--" {
-				afterDashDash = true
-				continue
-			}
-			if !afterDashDash && strings.HasPrefix(arg, "--") {
-				switch arg {
-				case "--recursive":
-					recursive = true
-				case "--force":
-					force = true
-				}
-				continue
-			}
-			if !afterDashDash && strings.HasPrefix(arg, "-") && len(arg) > 1 {
-				for _, ch := range arg[1:] {
-					switch ch {
-					case 'r', 'R':
-						recursive = true
-					case 'f':
-						force = true
-					}
-				}
-				continue
-			}
-			unquoted := strings.Trim(arg, `"'`)
-			if strings.HasPrefix(unquoted, "/") {
-				targetsAbs = true
-			}
-		}
-		if recursive && (force || targetsAbs) {
+	for _, seg := range splitShellSegments(cmd) {
+		if hasObfuscatedSensitiveToken(seg.raw) {
 			return true
+		}
+		idx, payloads := skipCommandPrefixes(seg.tokens)
+		if idx < len(seg.tokens) {
+			base := normalizedCmdBase(seg.tokens[idx])
+			if base == "eval" {
+				return true
+			}
+			if isShell, _ := isShellOrInterpreterExec(seg.tokens, idx); isShell {
+				return true
+			}
+			if hasDestructiveTokenizedCommand(seg.tokens, idx) {
+				return true
+			}
+		}
+		for _, payload := range payloads {
+			if ClassifyCommand(payload) == RiskHigh || hasDestructiveOrWrapperCommand(payload, depth+1) {
+				return true
+			}
 		}
 	}
 	return false
@@ -245,16 +212,6 @@ func isEnvAssignment(tok string) bool {
 	return true
 }
 
-func commandBaseName(tok string) string {
-	tok = strings.Trim(tok, `"'`)
-	if idx := strings.LastIndexAny(tok, `/\`); idx >= 0 {
-		tok = tok[idx+1:]
-	}
-	return strings.ToLower(tok)
-}
-
-// hasOutputRedirection detects shell output redirection (> or >>) targeting a
-// file while ignoring benign fd duplications (2>&1, >&2, >&-) and /dev/null sinks.
 func hasOutputRedirection(cmd string) bool {
 	if !strings.ContainsRune(cmd, '>') {
 		return false
@@ -374,13 +331,13 @@ var (
 func getRePipeShell() *regexp.Regexp {
 	rePipeShellOnce.Do(func() {
 		rePipeShellVal = regexp.MustCompile(
-			`(?i)^(?:\s*(?:sudo|gsudo|doas|pkexec)\s+)?` +
+			`(?i)^(?:[({]\s*)?(?:\s*(?:sudo|gsudo|doas|pkexec)\s+)?` +
 				`(?:\s*['"]?(?:[\w.:/\\ -]+[/\\])?env(?:\.exe)?['"]?(?:\s+-\S+)*\s+)?` +
 				`(?:[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|\S*)\s+)*` +
-				`(?:(?:command|exec|builtin)\s+)*` +
+				`(?:(?:command|exec|builtin|nice|nohup|time)(?:\s+-[a-zA-Z0-9]+(?:\s+\d+)?)?\s+)*` +
 				`\\?['"]?(?:[\w.:/\\ -]+[/\\])?` +
-				`(?:sh|bash|zsh|fish|dash|ksh|ash|powershell|pwsh|cmd|python3|python|node|ruby|perl|xargs)` +
-				`(?:\.exe)?['"]?(?:$|[\s;&|<>'"])`,
+				`(?:sh|bash|zsh|fish|dash|ksh|ash|powershell|pwsh|cmd|python\d*(?:\.\d+)*|node\d*(?:\.\d+)*|ruby\d*(?:\.\d+)*|perl\d*(?:\.\d+)*|xargs)` +
+				`(?:\.exe)?['"]?(?:$|[\s;&|<>{}()'"])`,
 		)
 	})
 	return rePipeShellVal
@@ -389,8 +346,8 @@ func getRePipeShell() *regexp.Regexp {
 // hasPipeToShell detects piping output to a shell or script interpreter,
 // ensuring token/word boundaries after the interpreter name to avoid false
 // positives on tools sharing prefixes (sha256sum, node_exporter), and handling
-// multi-space pipes, path-qualified shells (/bin/sh, /usr/bin/env bash), execution
-// targets like xargs, and shells like dash, ksh, ash, and cmd.
+// multi-space pipes, subshell/brace targets, wrapper prefixes, versioned
+// interpreters (python3.12), quote-split shells, and path-qualified shells.
 func hasPipeToShell(cmd string) bool {
 	if !strings.ContainsRune(cmd, '|') {
 		return false
@@ -416,6 +373,14 @@ func hasPipeToShell(cmd string) bool {
 		right := strings.TrimLeft(cmd[start:], " \t")
 		if getRePipeShell().MatchString(right) {
 			return true
+		}
+		// Fallback tokenized check catches inline quote-splitting or arbitrary wrapper flags.
+		trimmed := strings.TrimLeft(right, "({ \t")
+		if tokens := platform.TokenizeShellCommand(trimmed); len(tokens) > 0 {
+			idx, _ := skipCommandPrefixes(tokens)
+			if idx < len(tokens) && isShellInterpreterBase(normalizedCmdBase(tokens[idx])) {
+				return true
+			}
 		}
 	}
 	return false

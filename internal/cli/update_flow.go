@@ -32,9 +32,18 @@ func (s *UpdateSession) RunSequential(filteredAdapters []adapters.Adapter) error
 	}
 
 	checkAdapters := engine.PrepareCheckAdapters(filteredAdapters, s.OSName, s.allAdaptersArg()...)
-	checkAdapters, err := s.AuthorizeChecks(checkAdapters)
-	if err != nil {
-		return err
+	if s.UpdateFlags.DryRun {
+		for i, a := range checkAdapters {
+			if adapters.NeedsCustomCheckConsent(a) {
+				checkAdapters[i] = unconsentedCheckAdapter{Adapter: a}
+			}
+		}
+	} else {
+		var err error
+		checkAdapters, err = s.AuthorizeChecks(checkAdapters)
+		if err != nil {
+			return err
+		}
 	}
 	outcomes, err := s.Engine.Check(s.Ctx, checkAdapters, nil)
 	if err != nil {

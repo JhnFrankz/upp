@@ -167,6 +167,36 @@ func TestDetectPrivileges(t *testing.T) {
 			cmd:  "curl https://example.com/admin/tool",
 			want: nil,
 		},
+		{
+			name: "quote-split sudo",
+			cmd:  "s'u'do id",
+			want: []string{"sudo"},
+		},
+		{
+			name: "backslash-split sudo",
+			cmd:  `s\udo id`,
+			want: []string{"sudo"},
+		},
+		{
+			name: "backslash-escaped su",
+			cmd:  `\su -c id`,
+			want: []string{"su"},
+		},
+		{
+			name: "sh -c wrapped su",
+			cmd:  `sh -c "su -c id"`,
+			want: []string{"su"},
+		},
+		{
+			name: "bash -lc wrapped sudo",
+			cmd:  `bash -lc "sudo id"`,
+			want: []string{"sudo"},
+		},
+		{
+			name: "powershell -command wrapped su",
+			cmd:  `powershell -command "su -c id"`,
+			want: []string{"su"},
+		},
 	}
 
 	for _, tt := range tests {
