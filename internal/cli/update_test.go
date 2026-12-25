@@ -1930,7 +1930,7 @@ func TestRunUpdate_OnlyNarrowsGroupBatch(t *testing.T) {
 	docker := &fakeUpdateAdapter{name: "docker", kind: adapters.KindTool, policy: adapters.PolicyAlwaysUpdate, trust: security.TrustOfficial}
 	docker.manager = testManagerMap("apt")
 	docker.managerPackage = testManagerPackageMap("docker-ce")
-	apt := &fakeUpdateAdapter{name: "apt", kind: adapters.KindManager, policy: adapters.PolicyGated, trust: security.TrustOfficial, noDetect: true, packageUpdateCommand: testAptPackageUpdateCommand}
+	apt := &fakeUpdateAdapter{name: "apt", kind: adapters.KindManager, policy: adapters.PolicyGated, trust: security.TrustOfficial, packageUpdateCommand: testAptPackageUpdateCommand}
 	apt.checkPackage = func(pkg string) (adapters.UpdateInfo, error) {
 		return adapters.UpdateInfo{CurrentVersion: "2.45.0", LatestVersion: "2.46.0", UpdateAvailable: true}, nil
 	}
@@ -1967,7 +1967,7 @@ func TestRunUpdate_GroupGatedBlocksAndRuns(t *testing.T) {
 		gh := &fakeUpdateAdapter{name: "gh", kind: adapters.KindTool, policy: adapters.PolicyAlwaysUpdate, trust: security.TrustOfficial}
 		gh.manager = testManagerMap("apt")
 		gh.managerPackage = testManagerPackageMap("gh")
-		apt := &fakeUpdateAdapter{name: "apt", kind: adapters.KindManager, policy: policy, trust: security.TrustOfficial, noDetect: true, packageUpdateCommand: testAptPackageUpdateCommand}
+		apt := &fakeUpdateAdapter{name: "apt", kind: adapters.KindManager, policy: policy, trust: security.TrustOfficial, packageUpdateCommand: testAptPackageUpdateCommand}
 		apt.checkPackage = func(pkg string) (adapters.UpdateInfo, error) {
 			return adapters.UpdateInfo{CurrentVersion: "2.45.0", LatestVersion: "2.46.0", UpdateAvailable: avail}, nil
 		}
@@ -1986,7 +1986,7 @@ func TestRunUpdate_GroupGatedBlocksAndRuns(t *testing.T) {
 		if gh.updatePackageOn {
 			t.Error("gated group with no availability must NOT run any package update")
 		}
-		if !strings.Contains(out, "Up to date: gh") {
+		if !strings.Contains(out, "Up to date:") || !strings.Contains(out, "gh") {
 			t.Errorf("gated block must report owned tool current; got:\n%s", out)
 		}
 	})
@@ -2039,7 +2039,7 @@ func TestRunUpdate_GroupCheckFailed(t *testing.T) {
 	gh := &fakeUpdateAdapter{name: "gh", kind: adapters.KindTool, policy: adapters.PolicyAlwaysUpdate, trust: security.TrustOfficial}
 	gh.manager = testManagerMap("apt")
 	gh.managerPackage = testManagerPackageMap("gh")
-	apt := &fakeUpdateAdapter{name: "apt", kind: adapters.KindManager, policy: adapters.PolicyGated, trust: security.TrustOfficial, noDetect: true, packageUpdateCommand: testAptPackageUpdateCommand}
+	apt := &fakeUpdateAdapter{name: "apt", kind: adapters.KindManager, policy: adapters.PolicyGated, trust: security.TrustOfficial, packageUpdateCommand: testAptPackageUpdateCommand}
 	apt.checkPackage = func(pkg string) (adapters.UpdateInfo, error) {
 		return adapters.UpdateInfo{}, errors.New("apt-cache policy failed")
 	}

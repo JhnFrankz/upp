@@ -50,12 +50,36 @@ type ownedCheckerAdapter struct {
 }
 
 func (o *ownedCheckerAdapter) Check(ctx context.Context) (adapters.UpdateInfo, error) {
+	if det, ok := o.checker.(interface{ Detect() bool }); ok && !det.Detect() {
+		if vp, ok := o.Adapter.(interface {
+			CurrentVersion(context.Context) (string, error)
+		}); ok {
+			cur, cerr := vp.CurrentVersion(ctx)
+			if cerr != nil {
+				return adapters.UpdateInfo{}, cerr
+			}
+			return adapters.UpdateInfo{
+				CurrentVersion:  cur,
+				LatestVersion:   cur,
+				UpdateAvailable: false,
+			}, nil
+		}
+		if ca, ok := adapters.UnwrapAdapter(o.Adapter).(*adapters.CustomAdapter); ok && ca.HasManagerChecker() {
+			return adapters.UpdateInfo{}, nil
+		}
+		return o.Adapter.Check(ctx)
+	}
 	info, err := o.checker.CheckPackage(ctx, o.pkg)
 	if err != nil {
 		return adapters.UpdateInfo{}, err
 	}
 	if info != (adapters.UpdateInfo{}) {
 		return info, nil
+	}
+	// Do not fall back to a manager-delegating CustomAdapter.Check(), which
+	// would invoke the exact same CheckPackage call a second time (F-40).
+	if ca, ok := adapters.UnwrapAdapter(o.Adapter).(*adapters.CustomAdapter); ok && ca.HasManagerChecker() {
+		return adapters.UpdateInfo{}, nil
 	}
 	if vp, ok := o.Adapter.(interface {
 		CurrentVersion(context.Context) (string, error)

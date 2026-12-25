@@ -17,49 +17,112 @@ type NVMAdapter struct{}
 
 func (a *NVMAdapter) Name() string { return "nvm" }
 
-func (a *NVMAdapter) Detect() bool {
-	// nvm is a shell function, not a binary — exec.LookPath won't find it.
-	// Check for NVM_DIR env var or the nvm directory in ~/.nvm.
+func resolveNVMSh() string {
 	if dir := os.Getenv("NVM_DIR"); dir != "" {
-		if _, err := os.Stat(filepath.Join(dir, "nvm.sh")); err == nil {
-			return true
+		p := filepath.Join(dir, "nvm.sh")
+		if _, err := os.Stat(p); err == nil {
+			return p
 		}
 	}
-
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return false
+		return ""
 	}
-	nvmDir := filepath.Join(home, ".nvm")
-	if _, err := os.Stat(filepath.Join(nvmDir, "nvm.sh")); err == nil {
-		return true
+	p := filepath.Join(home, ".nvm", "nvm.sh")
+	if _, err := os.Stat(p); err == nil {
+		return p
 	}
-
-	return false
+	return ""
 }
 
-const nvmCheckCmd = "bash -o pipefail -c 'source \"${NVM_DIR:-$HOME/.nvm}/nvm.sh\" >/dev/null 2>&1 && printf \"CUR=%s\\n\" \"$(nvm current)\" && nvm ls-remote --lts | grep -E \"^[[:space:]]*v[0-9]\" | tail -1 | awk \"{print \\$1}\"'"
+func shellSingleQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+func nvmSourceExpr() string {
+	dir := os.Getenv("NVM_DIR")
+	if dir != "" {
+		if _, err := os.Stat(filepath.Join(dir, "nvm.sh")); err == nil {
+			return `"${NVM_DIR:-$HOME/.nvm}/nvm.sh"`
+		}
+		// NVM_DIR is set but stale/missing nvm.sh — resolve ~/.nvm/nvm.sh in Go.
+		if home, err := os.UserHomeDir(); err == nil {
+			p := filepath.Join(home, ".nvm", "nvm.sh")
+			if _, err := os.Stat(p); err == nil {
+				return `"` + strings.ReplaceAll(strings.ReplaceAll(p, `\`, `\\`), `"`, `\"`) + `"`
+			}
+		}
+	}
+	return `"${NVM_DIR:-$HOME/.nvm}/nvm.sh"`
+}
+
+func nvmShellCmd(action string) string {
+	return fmt.Sprintf("bash -c %s", shellSingleQuote(fmt.Sprintf("source %s >/dev/null 2>&1 && %s", nvmSourceExpr(), action)))
+}
+
+func (a *NVMAdapter) Detect() bool {
+	return resolveNVMSh() != ""
+}
+
+// parseNVMLatestLTS parses `nvm ls-remote --lts` output in Go, handling both
+// plain version lines ("v22.14.0") and the active-version arrow prefix
+// ("->     v22.14.0   (Latest LTS: Jod)"), while skipping alias lines
+// ("lts/* -> lts/jod (-> v22.14.0)").
+func parseNVMLatestLTS(out string) string {
+	latest := ""
+	singleToken := ""
+	nonEmptyLines := 0
+	for len(out) > 0 {
+		var line string
+		line, out, _ = strings.Cut(out, "\n")
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "lts/") {
+			continue
+		}
+		if strings.HasPrefix(trimmed, "->") {
+			trimmed = strings.TrimSpace(strings.TrimPrefix(trimmed, "->"))
+		}
+		tok, _ := nextField(trimmed)
+		if tok == "" {
+			continue
+		}
+		nonEmptyLines++
+		singleToken = tok
+		cand := tok
+		if strings.HasPrefix(cand, "v") || strings.HasPrefix(cand, "V") {
+			cand = cand[1:]
+		}
+		if len(cand) > 0 && cand[0] >= '0' && cand[0] <= '9' && isVersionLike(cand) {
+			latest = tok
+		}
+	}
+	if latest == "" && nonEmptyLines == 1 {
+		return singleToken
+	}
+	return latest
+}
+
+const (
+	nvmCheckCmd      = "bash -o pipefail -c 'source \"${NVM_DIR:-$HOME/.nvm}/nvm.sh\" >/dev/null 2>&1 && printf \"CUR=%s\\n\" \"$(nvm current)\" && nvm ls-remote --lts'"
+	nvmInstallLtsCmd = "bash -c 'source \"${NVM_DIR:-$HOME/.nvm}/nvm.sh\" >/dev/null 2>&1 && nvm install --lts --default'"
+)
 
 func (a *NVMAdapter) Check(ctx context.Context) (adapters.UpdateInfo, error) {
 	if !a.Detect() {
 		return adapters.UpdateInfo{}, fmt.Errorf("%w: nvm is not installed", adapters.ErrNotInstalled)
 	}
 
-	// Source nvm.sh once to fetch both current node version and latest LTS.
-	// pipefail makes a failed nvm ls-remote surface as an error instead of
-	// an empty awk result. On multi-LTS setups nvm appends an alias line
-	// ("lts/* -> lts/jod (-> v22.3.0)") after the real versions; grep filters
-	// to actual vX.Y.Z lines so the last one is the newest LTS.
-	stdout, err := shellOutputErrCheck(ctx, nvmCheckCmd, "nvm")
+	cmd := fmt.Sprintf("bash -o pipefail -c %s", shellSingleQuote(fmt.Sprintf("source %s >/dev/null 2>&1 && printf \"CUR=%%s\\n\" \"$(nvm current)\" && nvm ls-remote --lts", nvmSourceExpr())))
+	stdout, err := shellOutputErrCheck(ctx, cmd, "nvm")
 	if err != nil {
 		return adapters.UpdateInfo{}, err
 	}
-	curLine, latestRaw, _ := strings.Cut(stdout, "\n")
+	curLine, rest, _ := strings.Cut(stdout, "\n")
 	current := strings.TrimSpace(strings.TrimPrefix(curLine, "CUR="))
 	if current == "" {
 		current = "unknown"
 	}
-	latest := strings.TrimSpace(latestRaw)
+	latest := parseNVMLatestLTS(rest)
 	if latest == "" {
 		latest = "unknown"
 	}
@@ -99,13 +162,13 @@ func (a *NVMAdapter) Update(ctx context.Context, dryRun bool) (adapters.Result, 
 		}, nil
 	}
 
-	_, stderr, err := runCmd(ctx, "bash -c 'source \"${NVM_DIR:-$HOME/.nvm}/nvm.sh\" >/dev/null 2>&1 && nvm install --lts'")
+	_, stderr, err := runCmd(ctx, nvmShellCmd("nvm install --lts --default"))
 	if err != nil {
 		return adapters.Result{
 			Success: false,
 			Before:  before,
 			After:   before,
-			Error:   fmt.Errorf("nvm install --lts failed: %w", err),
+			Error:   fmt.Errorf("nvm install --lts --default failed: %w", err),
 			Stderr:  stderr,
 		}, nil
 	}
@@ -135,7 +198,7 @@ var nvmInfo = adapters.ToolInfo{
 	Trust:        security.TrustOfficial,
 	UpdatePolicy: adapters.PolicyGated,
 	Kind:         adapters.KindTool,
-	Command:      "bash -c 'source \"${NVM_DIR:-$HOME/.nvm}/nvm.sh\" >/dev/null 2>&1 && nvm install --lts'",
+	Command:      nvmInstallLtsCmd,
 }
 
 func (a *NVMAdapter) Info() adapters.ToolInfo {
@@ -143,7 +206,7 @@ func (a *NVMAdapter) Info() adapters.ToolInfo {
 }
 
 func (a *NVMAdapter) currentVersion(ctx context.Context) (string, error) {
-	stdout := shellOutput(ctx, "bash -c 'source \"${NVM_DIR:-$HOME/.nvm}/nvm.sh\" >/dev/null 2>&1 && nvm current'")
+	stdout := shellOutput(ctx, nvmShellCmd("nvm current"))
 	v := strings.TrimSpace(stdout)
 	if v == "" {
 		return "unknown", nil

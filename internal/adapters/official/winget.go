@@ -166,10 +166,7 @@ func (a *WingetAdapter) Update(ctx context.Context, dryRun bool) (adapters.Resul
 		args:   []string{"upgrade", "winget"},
 		onDone: wingetUpgradeQuery.invalidate,
 		afterFn: func() string {
-			if after := extractVersionFromString(commandOutput(ctx, "winget", "--version")); after != "" {
-				return after
-			}
-			return "unknown"
+			return extractVersionFromString(commandOutput(ctx, "winget", "--version"))
 		},
 	})
 }

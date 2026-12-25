@@ -248,6 +248,11 @@ func TestResolveOwnerViaRuntimeGOOSToPlatform(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			setExecFakes(t, execFakes{
+				goos:         tt.goos,
+				goBinaryPath: "/usr/local/go/bin/go",
+				lookPath:     map[string]bool{"brew": tt.goos == "darwin"},
+			})
 			key, _ := platform.NormalizeOS(tt.goos)
 			owner := ResolveOwner(tt.tool, key)
 			if tt.wantID == "" {

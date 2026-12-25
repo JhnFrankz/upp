@@ -25,7 +25,6 @@ const (
 	opencodeUpdateCmd = "opencode update"
 	wingetUpdateCmd   = "winget upgrade winget"
 	scoopUpdateCmd    = "scoop update scoop"
-	nvmInstallLtsCmd  = "bash -c 'source \"${NVM_DIR:-$HOME/.nvm}/nvm.sh\" >/dev/null 2>&1 && nvm install --lts'"
 	uvSelfUpdateCmd   = "uv self update"
 	uvToolUpgradeCmd  = "uv tool upgrade --all"
 )
@@ -759,10 +758,10 @@ func TestUpdate(t *testing.T) {
 			fakes: execFakes{
 				lookPath: map[string]bool{"go": true, "brew": true},
 				cmdArgs: map[string]fakeResult{
-					"go":                          {stdout: "go version go1.22.0 linux/amd64"},
-					"brew list --versions golang": {stdout: "golang 1.22.0\n"},
+					"go":                      {stdout: "go version go1.22.0 linux/amd64"},
+					"brew list --versions go": {stdout: "go 1.22.0\n"},
 				},
-				shell: map[string]fakeResult{"brew upgrade golang": {}},
+				shell: map[string]fakeResult{"brew upgrade go": {}},
 			},
 			want: adapters.Result{Success: true, Before: "1.22.0", After: "1.22.0"},
 		},
@@ -1245,8 +1244,8 @@ func TestUpdateDelegation(t *testing.T) {
 			},
 			want: adapters.Result{Success: true, Before: "26.1.4", After: "26.1.4", Privileges: sudo},
 		},
-		// go on macOS owned by brew (AlwaysUpdate): delegated brew.UpdatePackage("golang")
-		// runs, carrying golang's package versions.
+		// go on macOS owned by brew (AlwaysUpdate): delegated brew.UpdatePackage("go")
+		// runs, carrying go's package versions.
 		{
 			name:    "go/macos-delegates-to-brew",
 			newAdpt: func() adapters.Adapter { return &GoAdapter{} },
@@ -1254,10 +1253,10 @@ func TestUpdateDelegation(t *testing.T) {
 			fakes: execFakes{
 				lookPath: map[string]bool{"go": true, "brew": true},
 				cmdArgs: map[string]fakeResult{
-					"go":                          {stdout: "go version go1.22.0 linux/amd64"},
-					"brew list --versions golang": {stdout: "golang 1.22.0\n"},
+					"go":                      {stdout: "go version go1.22.0 linux/amd64"},
+					"brew list --versions go": {stdout: "go 1.22.0\n"},
 				},
-				shell: map[string]fakeResult{"brew upgrade golang": {}},
+				shell: map[string]fakeResult{"brew upgrade go": {}},
 			},
 			want: adapters.Result{Success: true, Before: "1.22.0", After: "1.22.0"},
 		},

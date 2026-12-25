@@ -70,6 +70,8 @@ func parseAptPolicyOutput(out string) (string, string) {
 	return current, latest
 }
 
+var cLocaleEnv = []string{"LC_ALL=C", "LANGUAGE=C"}
+
 // CheckPackage reports the installed vs candidate version of an owned package
 // (e.g. `gh`, `docker-ce`) under apt, so an owned tool's delegated Check() and
 // the manager-group bulk path know a real update exists (design D2). It
@@ -82,11 +84,14 @@ func (a *AptAdapter) CheckPackage(ctx context.Context, pkg string) (adapters.Upd
 	if err := validatePackageName(pkg); err != nil {
 		return adapters.UpdateInfo{}, err
 	}
-	stdout, err := commandOutputErrFor(ctx, "apt", "apt-cache", "policy", pkg)
+	stdout, err := commandOutputErrForEnv(ctx, cLocaleEnv, "apt", "apt-cache", "policy", pkg)
 	if err != nil {
 		return adapters.UpdateInfo{}, err
 	}
 	current, latest := parseAptPolicyOutput(stdout)
+	if current == "unknown" && latest == "unknown" {
+		return adapters.UpdateInfo{}, nil
+	}
 	updateAvailable := current != "unknown" && latest != "unknown" && current != latest
 
 	return adapters.UpdateInfo{
@@ -153,6 +158,9 @@ func (a *AptAdapter) Update(ctx context.Context, dryRun bool) (adapters.Result, 
 		args:       []string{"apt", "install", "-y", "--only-upgrade", "apt"},
 		afterFn: func() string {
 			after, _ := a.CurrentVersion(ctx)
+			if after == "unknown" {
+				return ""
+			}
 			return after
 		},
 	})
@@ -175,7 +183,7 @@ func (a *AptAdapter) Info() adapters.ToolInfo {
 
 // CurrentVersion returns the currently installed apt version.
 func (a *AptAdapter) CurrentVersion(ctx context.Context) (string, error) {
-	stdout, err := commandOutputErrFor(ctx, "apt", "apt-cache", "policy", "apt")
+	stdout, err := commandOutputErrForEnv(ctx, cLocaleEnv, "apt", "apt-cache", "policy", "apt")
 	if err != nil {
 		return "unknown", nil
 	}
@@ -184,7 +192,7 @@ func (a *AptAdapter) CurrentVersion(ctx context.Context) (string, error) {
 }
 
 func (a *AptAdapter) installedVersion(ctx context.Context, pkg string) string {
-	stdout, err := commandOutputErrFor(ctx, "apt", "apt-cache", "policy", pkg)
+	stdout, err := commandOutputErrForEnv(ctx, cLocaleEnv, "apt", "apt-cache", "policy", pkg)
 	if err != nil {
 		return "unknown"
 	}

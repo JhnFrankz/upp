@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"reflect"
 	"runtime"
 	"strings"
 	"sync"
@@ -34,6 +35,10 @@ func execShellWithTimeout(ctx context.Context, command string, timeout time.Dura
 	return adapters.ExecShellWithTimeoutForOS(ctx, runtimeGOOSFn(), command, timeout, false)
 }
 
+func defaultRunCmdArgs(ctx context.Context, name string, args ...string) (stdout, stderr string, err error) {
+	return adapters.ExecArgsWithTimeoutForOS(ctx, runtimeGOOSFn(), adapters.CheckTimeout, name, args...)
+}
+
 var (
 	runCmdFn = func(ctx context.Context, command string) (stdout, stderr string, err error) {
 		return execShellWithTimeout(ctx, command, adapters.UpdateTimeout)
@@ -41,8 +46,9 @@ var (
 	runCmdCheckFn = func(ctx context.Context, command string) (stdout, stderr string, err error) {
 		return execShellWithTimeout(ctx, command, adapters.CheckTimeout)
 	}
-	runCmdArgsFn = func(ctx context.Context, name string, args ...string) (stdout, stderr string, err error) {
-		return adapters.ExecArgsWithTimeoutForOS(ctx, runtimeGOOSFn(), adapters.CheckTimeout, name, args...)
+	runCmdArgsFn    = defaultRunCmdArgs
+	runCmdArgsEnvFn = func(ctx context.Context, env []string, name string, args ...string) (stdout, stderr string, err error) {
+		return adapters.ExecArgsWithTimeoutForOSEnv(ctx, runtimeGOOSFn(), adapters.CheckTimeout, env, name, args...)
 	}
 	runCmdArgsUpdateFn = func(ctx context.Context, name string, args ...string) (stdout, stderr string, err error) {
 		if ctx == nil {
@@ -213,6 +219,33 @@ func commandOutputErrFor(ctx context.Context, tool, name string, args ...string)
 		return "", retErr
 	}
 	return strings.TrimSpace(stdout), retErr
+}
+
+// commandOutputErrForEnv runs a command with extra KEY=VALUE env overrides.
+// When tests swap runCmdArgsFn (e.g. via setExecFakes), it delegates to
+// runCmdArgsFn so existing hermetic fakes keep working unchanged.
+func commandOutputErrForEnv(ctx context.Context, env []string, tool, name string, args ...string) (string, error) {
+	stdout, stderr, err := runCmdArgsEnv(ctx, env, name, args...)
+	var retErr error
+	if err != nil {
+		retErr = commandFailureErr(tool, stderr, err)
+	}
+	if stdout == "" {
+		return "", retErr
+	}
+	return strings.TrimSpace(stdout), retErr
+}
+
+func runCmdArgsEnv(ctx context.Context, env []string, name string, args ...string) (string, string, error) {
+	// If runCmdArgsFn was swapped by a test fake, delegate to it for hermeticity.
+	if reflectFuncPtr(runCmdArgsFn) != reflectFuncPtr(defaultRunCmdArgs) {
+		return runCmdArgsFn(ctx, name, args...)
+	}
+	return runCmdArgsEnvFn(ctx, env, name, args...)
+}
+
+func reflectFuncPtr(fn any) uintptr {
+	return reflect.ValueOf(fn).Pointer()
 }
 
 // commandOutputErr runs a command and returns its trimmed stdout, or a

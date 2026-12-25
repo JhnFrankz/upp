@@ -608,3 +608,33 @@ func TestCoalescedQuery_KeepsAliveWhilePeerWaits(t *testing.T) {
 		t.Fatalf("waiter 2 = (%q, %v), want (\"ok\", nil)", res2.out, res2.err)
 	}
 }
+
+func TestParseBrewOutdatedPackageJSONErr_BannerAndMalformed(t *testing.T) {
+	banner := "==> Downloading Homebrew API data\n{\"formulae\":[{\"name\":\"gh\",\"installed_versions\":[\"2.45.0\"],\"current_version\":\"2.46.0\"}],\"casks\":[]}\n"
+	cur, lat, found, err := parseBrewOutdatedPackageJSONErr(banner, "gh")
+	if err != nil {
+		t.Fatalf("unexpected error with banner prefix: %v", err)
+	}
+	if !found || cur != "2.45.0" || lat != "2.46.0" {
+		t.Fatalf("got (%q, %q, %v), want (2.45.0, 2.46.0, true)", cur, lat, found)
+	}
+	if _, _, _, err := parseBrewOutdatedPackageJSONErr("not valid json {broken", "gh"); err == nil {
+		t.Fatal("expected parse error for malformed non-empty JSON")
+	}
+}
+
+func TestParseNVMLatestLTS_ActiveArrowPrefix(t *testing.T) {
+	out := "       v20.18.0   (LTS: Iron)\n->     v22.14.0   (Latest LTS: Jod)\nlts/* -> lts/jod (-> v22.14.0)\n"
+	if got := parseNVMLatestLTS(out); got != "v22.14.0" {
+		t.Errorf("parseNVMLatestLTS() = %q, want %q", got, "v22.14.0")
+	}
+}
+
+func TestScoopStatusMentionsOutOfDate(t *testing.T) {
+	if !scoopStatusMentionsOutOfDate("WARN Scoop is out of date. Run 'scoop update' to get the latest changes.") {
+		t.Error("expected WARN Scoop is out of date to be detected")
+	}
+	if scoopStatusMentionsOutOfDate("Everything is ok!") {
+		t.Error("unexpected match on up-to-date scoop status")
+	}
+}

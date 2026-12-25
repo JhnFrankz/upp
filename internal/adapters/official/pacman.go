@@ -81,6 +81,9 @@ func (a *PacmanAdapter) Update(ctx context.Context, dryRun bool) (adapters.Resul
 		args:       []string{"pacman", "-S", "--noconfirm", "pacman"},
 		afterFn: func() string {
 			after, _ := a.CurrentVersion(ctx)
+			if after == "unknown" {
+				return ""
+			}
 			return after
 		},
 	})
@@ -135,14 +138,17 @@ func (a *PacmanAdapter) CheckPackage(ctx context.Context, pkg string) (adapters.
 		return adapters.UpdateInfo{}, err
 	}
 
-	qOut := commandOutput(ctx, "pacman", "-Q", pkg)
+	qOut, _ := commandOutputErrForEnv(ctx, cLocaleEnv, "pacman", "pacman", "-Q", pkg)
 	current := parsePacmanQOutput(qOut)
 
-	siOut, err := commandOutputErr(ctx, "pacman", "-Si", pkg)
+	siOut, err := commandOutputErrForEnv(ctx, cLocaleEnv, "pacman", "pacman", "-Si", pkg)
 	if err != nil {
 		return adapters.UpdateInfo{}, err
 	}
 	latest := parsePacmanSiOutput(siOut)
+	if current == "unknown" && latest == "unknown" {
+		return adapters.UpdateInfo{}, nil
+	}
 
 	updateAvailable := false
 	if current != "unknown" && latest != "unknown" {

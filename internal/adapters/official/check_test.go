@@ -133,7 +133,7 @@ func TestCheck(t *testing.T) {
 					aptCandidateCmd: {stdout: ""},
 				},
 			},
-			want: adapters.UpdateInfo{CurrentVersion: "unknown", LatestVersion: "unknown", UpdateAvailable: false},
+			want: adapters.UpdateInfo{},
 		},
 		{
 			name:    "apt/command-fails",
@@ -781,7 +781,7 @@ func TestCheck(t *testing.T) {
 			fakes: execFakes{
 				lookPath: map[string]bool{"go": true, "brew": true},
 				cmdArgs: map[string]fakeResult{
-					"brew outdated --json": {stdout: `[{"name":"golang","installed_versions":["1.21.0"],"current_version":"1.22.0"}]`},
+					"brew outdated --json": {stdout: `[{"name":"go","installed_versions":["1.21.0"],"current_version":"1.22.0"}]`},
 				},
 			},
 			want: adapters.UpdateInfo{CurrentVersion: "1.21.0", LatestVersion: "1.22.0", UpdateAvailable: true},

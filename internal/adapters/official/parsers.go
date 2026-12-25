@@ -44,24 +44,36 @@ func parseBrewOutdatedJSON(out string) (current, latest string, found bool) {
 // pkg (exact name or tap-qualified suffix "/<pkg>"). If pkg is empty, the first
 // entry is returned.
 func parseBrewOutdatedPackageJSON(out, pkg string) (current, latest string, found bool) {
+	current, latest, found, _ = parseBrewOutdatedPackageJSONErr(out, pkg)
+	return current, latest, found
+}
+
+// parseBrewOutdatedPackageJSONErr strips any leading non-JSON banner lines
+// (such as "==> Downloading Homebrew API data" emitted to stdout by brew) and
+// parses v1 array or v2 object JSON, returning an error on non-empty malformed JSON.
+func parseBrewOutdatedPackageJSONErr(out, pkg string) (current, latest string, found bool, err error) {
 	trimmed := strings.TrimSpace(out)
 	if trimmed == "[]" || trimmed == "" {
-		return "", "", false
+		return "", "", false, nil
+	}
+	if idx := strings.IndexAny(trimmed, "{["); idx > 0 {
+		trimmed = strings.TrimSpace(trimmed[idx:])
+	}
+	if trimmed == "[]" || trimmed == "" {
+		return "", "", false, nil
 	}
 	var entries []brewOutdatedEntry
-	if err := json.Unmarshal([]byte(trimmed), &entries); err != nil {
+	if errV1 := json.Unmarshal([]byte(trimmed), &entries); errV1 != nil {
 		var v2 brewOutdatedV2
-		if errV2 := json.Unmarshal([]byte(trimmed), &v2); errV2 == nil {
-			entries = make([]brewOutdatedEntry, 0, len(v2.Formulae)+len(v2.Casks))
-			entries = append(entries, v2.Formulae...)
-			entries = append(entries, v2.Casks...)
+		if errV2 := json.Unmarshal([]byte(trimmed), &v2); errV2 != nil {
+			return "", "", false, errV2
 		}
-		if len(entries) == 0 {
-			return "", "", false
-		}
+		entries = make([]brewOutdatedEntry, 0, len(v2.Formulae)+len(v2.Casks))
+		entries = append(entries, v2.Formulae...)
+		entries = append(entries, v2.Casks...)
 	}
 	if len(entries) == 0 {
-		return "", "", false
+		return "", "", false, nil
 	}
 	var matched *brewOutdatedEntry
 	if pkg == "" {
@@ -76,14 +88,14 @@ func parseBrewOutdatedPackageJSON(out, pkg string) (current, latest string, foun
 		}
 	}
 	if matched == nil {
-		return "", "", false
+		return "", "", false, nil
 	}
 	current = ""
 	if len(matched.InstalledVersions) > 0 {
 		current = matched.InstalledVersions[0]
 	}
 	found = current != matched.CurrentVersion && matched.CurrentVersion != ""
-	return current, matched.CurrentVersion, found
+	return current, matched.CurrentVersion, found, nil
 }
 
 // nextField extracts the next whitespace-delimited token and returns the token and remaining string.
@@ -259,6 +271,12 @@ func parseScoopPackageStatusOutput(out, pkg string) (current, latest string, fou
 
 func parseScoopStatusOutput(out string) (current, latest string, found bool) {
 	return parseScoopPackageStatusOutput(out, "scoop")
+}
+
+// scoopStatusMentionsOutOfDate detects modern Scoop's self-update banner
+// ("WARN Scoop is out of date...") when no table row for "scoop" is emitted.
+func scoopStatusMentionsOutOfDate(out string) bool {
+	return strings.Contains(strings.ToLower(out), "scoop is out of date")
 }
 
 // parseScoopListOutput scans `scoop list <pkg>` output for a matching package
