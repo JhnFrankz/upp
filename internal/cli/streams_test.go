@@ -15,6 +15,7 @@ import (
 )
 
 func TestCommandStreams_ListWritesToCobraOut(t *testing.T) {
+	probeHome(t)
 	root, gf := BuildRoot()
 	AddCommands(root, gf)
 
@@ -44,6 +45,7 @@ func TestCommandStreams_ListWritesToCobraOut(t *testing.T) {
 }
 
 func TestCommandStreams_DoctorWritesToCobraOut(t *testing.T) {
+	probeHome(t)
 	root, gf := BuildRoot()
 	AddCommands(root, gf)
 
@@ -71,6 +73,7 @@ func TestCommandStreams_DoctorWritesToCobraOut(t *testing.T) {
 }
 
 func TestCommandStreams_UninstallWritesToCobraOut(t *testing.T) {
+	probeHome(t)
 	root, gf := BuildRoot()
 	AddCommands(root, gf)
 
@@ -96,6 +99,7 @@ func TestCommandStreams_UninstallWritesToCobraOut(t *testing.T) {
 }
 
 func TestCommandStreams_UpdateWritesToCobraOutAndReadsFromCobraIn(t *testing.T) {
+	probeHome(t)
 	root, gf := BuildRoot()
 	AddCommands(root, gf)
 
@@ -150,6 +154,7 @@ func TestCommandStreams_UpdateWritesToCobraOutAndReadsFromCobraIn(t *testing.T) 
 }
 
 func TestCommandStreams_UpdateQuietSuppressesPrintInfo(t *testing.T) {
+	probeHome(t)
 	root, gf := BuildRoot()
 	AddCommands(root, gf)
 

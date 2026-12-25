@@ -3,6 +3,7 @@ package lock_test
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -233,5 +234,41 @@ func TestLock_ConcurrentRelease(t *testing.T) {
 
 	if _, err := os.Stat(lockPath); !os.IsNotExist(err) {
 		t.Errorf("expected lock file removed, got err: %v", err)
+	}
+}
+
+func TestLock_CrossProcessHelper(t *testing.T) {
+	lockPath := os.Getenv("UPP_TEST_LOCK_HELPER_PATH")
+	if lockPath == "" {
+		return
+	}
+	l, err := lock.Acquire(lockPath)
+	if err == nil {
+		_ = l.Release()
+		os.Exit(0)
+	}
+	var errRunning *lock.ErrAlreadyRunning
+	if errors.As(err, &errRunning) {
+		os.Exit(42)
+	}
+	t.Fatalf("unexpected lock error in helper: %v", err)
+}
+
+func TestAcquire_CrossProcess(t *testing.T) {
+	tmpDir := t.TempDir()
+	lockPath := filepath.Join(tmpDir, "cross.lock")
+
+	l, err := lock.Acquire(lockPath)
+	if err != nil {
+		t.Fatalf("Acquire failed: %v", err)
+	}
+	defer func() { _ = l.Release() }()
+
+	cmd := exec.Command(os.Args[0], "-test.run=^TestLock_CrossProcessHelper$")
+	cmd.Env = append(os.Environ(), "UPP_TEST_LOCK_HELPER_PATH="+lockPath)
+	err = cmd.Run()
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 42 {
+		t.Fatalf("child Acquire while parent holds lock: err=%v, want exit code 42", err)
 	}
 }

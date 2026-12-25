@@ -159,11 +159,12 @@ func readFile(t *testing.T, path string) string {
 // at the test server.
 func newSelfUpdateDeps(ts *httptest.Server, reader string, binPath string) selfUpdateDeps {
 	return selfUpdateDeps{
-		stdin:    strings.NewReader(reader),
-		isTTY:    func() bool { return true },
-		detect:   linuxAMD64,
-		execPath: func() (string, error) { return binPath, nil },
-		client:   cliTestClient(ts),
+		stdin:       strings.NewReader(reader),
+		isTTY:       func() bool { return true },
+		detect:      linuxAMD64,
+		execPath:    func() (string, error) { return binPath, nil },
+		client:      cliTestClient(ts),
+		acquireLock: func() (*lock.Lock, error) { return nil, nil },
 	}
 }
 
@@ -484,7 +485,7 @@ func TestSelfUpdate_UnsupportedPlatform(t *testing.T) {
 }
 
 func TestSelfUpdate_WindowsZipSuccess(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	probeHome(t)
 	const assetName = "upp-windows-amd64.zip"
 	const oldContent = "OLD-UPP-WINDOWS"
 	const newContent = "NEW-UPP-WINDOWS"
@@ -492,7 +493,14 @@ func TestSelfUpdate_WindowsZipSuccess(t *testing.T) {
 	sum := sha256.Sum256(asset)
 	checksums := []byte(fmt.Sprintf("%x  %s\n", sum, assetName))
 
-	bin := fakeBinary(t, oldContent)
+	binDir := t.TempDir()
+	if resolved, err := filepath.EvalSymlinks(binDir); err == nil {
+		binDir = resolved
+	}
+	bin := filepath.Join(binDir, "upp.exe")
+	if err := os.WriteFile(bin, []byte(oldContent), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	ts := selfUpdateServer(t, "v0.1.1", asset, checksums, nil)
 	defer ts.Close()
 	deps := newSelfUpdateDeps(ts, "y\n", bin)
@@ -597,8 +605,10 @@ func TestSelfUpdate_TempDirectoryCleanup(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			tmpRoot := t.TempDir()
+			probeHome(t)
 			t.Setenv("TMPDIR", tmpRoot)
-			t.Setenv("HOME", t.TempDir())
+			t.Setenv("TEMP", tmpRoot)
+			t.Setenv("TMP", tmpRoot)
 
 			const assetName = "upp-linux-amd64.tar.gz"
 			asset := cliArchive(t, assetName, "NEW-BINARY")
