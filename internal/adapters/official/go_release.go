@@ -103,6 +103,19 @@ var goTargetExistsFn = func() bool {
 	return err == nil
 }
 
+// goStagedValidFn verifies the extracted Go tree contains a non-directory bin/go
+// executable before any privileged staging or backup operation runs.
+var goStagedValidFn = func(stagedDir string) error {
+	fi, err := os.Stat(filepath.Join(stagedDir, "bin", "go"))
+	if err != nil {
+		return fmt.Errorf("extracted archive missing bin/go: %w", err)
+	}
+	if fi.IsDir() {
+		return fmt.Errorf("extracted archive bin/go is a directory")
+	}
+	return nil
+}
+
 // goBinaryPathFn is the seam for locating the go binary on Linux.
 // Swapped in tests via setExecFakes.
 var goBinaryPathFn = func() string {

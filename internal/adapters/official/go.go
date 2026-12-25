@@ -88,11 +88,13 @@ func (a *GoAdapter) Check(ctx context.Context) (adapters.UpdateInfo, error) {
 // goLinuxUpdateCmd declares the structured privileged swap for manual Go updates on Linux.
 const goLinuxUpdateCmd = "sudo mv /usr/local/go /usr/local/go.bak && sudo mv ... /usr/local/go && sudo rm -rf /usr/local/go.bak"
 
+var goEvalSymlinksFn = filepath.EvalSymlinks
+
 func isStandardGoPath(bin string) bool {
 	if bin == "/usr/local/go/bin/go" {
 		return true
 	}
-	if resolved, err := filepath.EvalSymlinks(bin); err == nil && resolved == "/usr/local/go/bin/go" {
+	if resolved, err := goEvalSymlinksFn(bin); err == nil && resolved == "/usr/local/go/bin/go" {
 		return true
 	}
 	return false
@@ -185,6 +187,73 @@ func (a *GoAdapter) Update(ctx context.Context, dryRun bool) (adapters.Result, e
 	}
 
 	stagedDir := filepath.Join(tmpDir, "go")
+	if err := goStagedValidFn(stagedDir); err != nil {
+		return adapters.Result{
+			Success:    false,
+			Before:     before,
+			After:      before,
+			Error:      fmt.Errorf("go update failed: %w", err),
+			Privileges: privileges,
+		}, nil
+	}
+
+	// Stage on the same filesystem as /usr/local/go so the final swap is an
+	// atomic rename(2) rather than a cross-FS copy from /tmp.
+	localStage := fmt.Sprintf("/usr/local/.upp-go-staging-%d-%d", os.Getpid(), time.Now().UnixNano())
+	cleanupStage := func() {
+		cleanCtx, cleanCancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+		defer cleanCancel()
+		_, _, _ = runCmdArgsUpdate(cleanCtx, "sudo", "rm", "-rf", localStage)
+	}
+
+	if _, stderr, err := runCmdArgsUpdate(ctx, "sudo", "mv", stagedDir, localStage); err != nil || hasFatalStderr(stderr) {
+		errMsg := err
+		if errMsg == nil {
+			errMsg = fmt.Errorf("%s", truncate(stderr, 200))
+		}
+		cleanupStage()
+		return adapters.Result{
+			Success:    false,
+			Before:     before,
+			After:      before,
+			Error:      fmt.Errorf("go update failed: failed to stage %s: %w", localStage, errMsg),
+			Stderr:     stderr,
+			Privileges: privileges,
+		}, nil
+	}
+
+	if _, stderr, err := runCmdArgsUpdate(ctx, "sudo", "chown", "-R", "0:0", localStage); err != nil || hasFatalStderr(stderr) {
+		errMsg := err
+		if errMsg == nil {
+			errMsg = fmt.Errorf("%s", truncate(stderr, 200))
+		}
+		cleanupStage()
+		return adapters.Result{
+			Success:    false,
+			Before:     before,
+			After:      before,
+			Error:      fmt.Errorf("go update failed: failed to set ownership on %s: %w", localStage, errMsg),
+			Stderr:     stderr,
+			Privileges: privileges,
+		}, nil
+	}
+
+	if _, stderr, err := runCmdArgsUpdate(ctx, "sudo", "chmod", "-R", "go+rX,go-w", localStage); err != nil || hasFatalStderr(stderr) {
+		errMsg := err
+		if errMsg == nil {
+			errMsg = fmt.Errorf("%s", truncate(stderr, 200))
+		}
+		cleanupStage()
+		return adapters.Result{
+			Success:    false,
+			Before:     before,
+			After:      before,
+			Error:      fmt.Errorf("go update failed: failed to set permissions on %s: %w", localStage, errMsg),
+			Stderr:     stderr,
+			Privileges: privileges,
+		}, nil
+	}
+
 	backedUp := false
 	if goTargetExistsFn() {
 		_, rmStderr, rmErr := runCmdArgsUpdate(ctx, "sudo", "rm", "-rf", "/usr/local/go.bak")
@@ -193,6 +262,7 @@ func (a *GoAdapter) Update(ctx context.Context, dryRun bool) (adapters.Result, e
 			if errMsg == nil {
 				errMsg = fmt.Errorf("%s", truncate(rmStderr, 200))
 			}
+			cleanupStage()
 			return adapters.Result{
 				Success:    false,
 				Before:     before,
@@ -208,6 +278,7 @@ func (a *GoAdapter) Update(ctx context.Context, dryRun bool) (adapters.Result, e
 			if errMsg == nil {
 				errMsg = fmt.Errorf("%s", truncate(stderr, 200))
 			}
+			cleanupStage()
 			return adapters.Result{
 				Success:    false,
 				Before:     before,
@@ -220,16 +291,20 @@ func (a *GoAdapter) Update(ctx context.Context, dryRun bool) (adapters.Result, e
 		backedUp = true
 	}
 
-	_, stderr, err := runCmdArgsUpdate(ctx, "sudo", "mv", stagedDir, "/usr/local/go")
+	_, stderr, err := runCmdArgsUpdate(ctx, "sudo", "mv", localStage, "/usr/local/go")
 	if err != nil || hasFatalStderr(stderr) {
 		errMsg := err
 		if errMsg == nil {
 			errMsg = fmt.Errorf("%s", truncate(stderr, 200))
 		}
 		updateErr := fmt.Errorf("go update failed: %w", errMsg)
+		cleanupStage()
 		if backedUp {
 			rbCtx, rbCancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
-			_, rbStderr, rbErr := runCmdArgsUpdate(rbCtx, "sudo", "mv", "/usr/local/go.bak", "/usr/local/go")
+			// Remove any partial target directory first and use GNU `mv -T` so
+			// /usr/local/go.bak can never be nested inside /usr/local/go/go.bak.
+			_, _, _ = runCmdArgsUpdate(rbCtx, "sudo", "rm", "-rf", "/usr/local/go")
+			_, rbStderr, rbErr := runCmdArgsUpdate(rbCtx, "sudo", "mv", "-T", "/usr/local/go.bak", "/usr/local/go")
 			rbCancel()
 			if rbErr != nil || hasFatalStderr(rbStderr) {
 				rbErrMsg := rbErr
@@ -373,7 +448,12 @@ func (a *GoAdapter) Info() adapters.ToolInfo {
 	}
 	binPath := goBinaryPathFn()
 
-	if owner, pkg := a.linuxOwnerFor(binPath); owner != nil {
+	// Check standard /usr/local/go (including symlinks such as
+	// /usr/bin/go -> /usr/local/go/bin/go) BEFORE checking distro package
+	// managers so manual installs symlinked into /usr/bin are not misclassified.
+	if isStandardGoPath(binPath) {
+		cachedGoToolInfo = goInfo
+	} else if owner, pkg := a.linuxOwnerFor(binPath); owner != nil {
 		switch owner.Name() {
 		case "apt":
 			cachedGoToolInfo = goInfoApt
@@ -399,8 +479,6 @@ func (a *GoAdapter) Info() adapters.ToolInfo {
 			info.Command = ""
 			cachedGoToolInfo = info
 		}
-	} else if isStandardGoPath(binPath) {
-		cachedGoToolInfo = goInfo
 	} else {
 		cachedGoToolInfo = goInfoUnmanaged
 	}
