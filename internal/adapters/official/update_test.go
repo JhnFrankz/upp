@@ -2290,7 +2290,7 @@ func TestGo_LinuxAtomicSwapAndRollback(t *testing.T) {
 		t.Skip("Go atomic swap is Linux-specific")
 	}
 
-	t.Run("success stages and executes backup, swap, and cleanup", func(t *testing.T) {
+	t.Run("success stages on same FS, sets root ownership/mode, swaps, and cleans backup", func(t *testing.T) {
 		var recordedCalls [][]string
 		setExecFakes(t, execFakes{
 			lookPath:     map[string]bool{"go": true},
@@ -2307,24 +2307,88 @@ func TestGo_LinuxAtomicSwapAndRollback(t *testing.T) {
 			t.Fatalf("expected success, got error: %v", res.Error)
 		}
 
-		if len(recordedCalls) != 4 {
-			t.Fatalf("recorded calls count = %d, want 4; calls: %v", len(recordedCalls), recordedCalls)
+		if len(recordedCalls) != 7 {
+			t.Fatalf("recorded calls count = %d, want 7; calls: %v", len(recordedCalls), recordedCalls)
 		}
-		if len(recordedCalls[0]) != 4 || recordedCalls[0][0] != "sudo" || recordedCalls[0][1] != "rm" || recordedCalls[0][2] != "-rf" || recordedCalls[0][3] != "/usr/local/go.bak" {
-			t.Errorf("call 0 = %v, want [sudo rm -rf /usr/local/go.bak]", recordedCalls[0])
+		if len(recordedCalls[0]) != 4 || recordedCalls[0][0] != "sudo" || recordedCalls[0][1] != "mv" || !strings.HasPrefix(recordedCalls[0][3], "/usr/local/.upp-go-staging-") {
+			t.Fatalf("call 0 = %v, want [sudo mv <tmp>/go /usr/local/.upp-go-staging-...]", recordedCalls[0])
 		}
-		if len(recordedCalls[1]) != 4 || recordedCalls[1][0] != "sudo" || recordedCalls[1][1] != "mv" || recordedCalls[1][2] != "/usr/local/go" || recordedCalls[1][3] != "/usr/local/go.bak" {
-			t.Errorf("call 1 = %v, want [sudo mv /usr/local/go /usr/local/go.bak]", recordedCalls[1])
+		localStage := recordedCalls[0][3]
+		wantCalls := [][]string{
+			{"sudo", "chown", "-R", "0:0", localStage},
+			{"sudo", "chmod", "-R", "go+rX,go-w", localStage},
+			{"sudo", "rm", "-rf", "/usr/local/go.bak"},
+			{"sudo", "mv", "/usr/local/go", "/usr/local/go.bak"},
+			{"sudo", "mv", localStage, "/usr/local/go"},
+			{"sudo", "rm", "-rf", "/usr/local/go.bak"},
 		}
-		if len(recordedCalls[2]) != 4 || recordedCalls[2][0] != "sudo" || recordedCalls[2][1] != "mv" || recordedCalls[2][3] != "/usr/local/go" {
-			t.Errorf("call 2 = %v, want [sudo mv <staged> /usr/local/go]", recordedCalls[2])
-		}
-		if len(recordedCalls[3]) != 4 || recordedCalls[3][0] != "sudo" || recordedCalls[3][1] != "rm" || recordedCalls[3][2] != "-rf" || recordedCalls[3][3] != "/usr/local/go.bak" {
-			t.Errorf("call 3 = %v, want [sudo rm -rf /usr/local/go.bak]", recordedCalls[3])
+		for i, want := range wantCalls {
+			if !equalPrivileges(recordedCalls[i+1], want) {
+				t.Errorf("call %d = %v, want %v", i+1, recordedCalls[i+1], want)
+			}
 		}
 	})
 
-	t.Run("swap failure triggers rollback to restore backup", func(t *testing.T) {
+	t.Run("chown failure removes local stage and leaves /usr/local/go untouched", func(t *testing.T) {
+		var recordedCalls [][]string
+		setExecFakes(t, execFakes{
+			lookPath: map[string]bool{"go": true},
+			cmdArgs: map[string]fakeResult{
+				"go": {stdout: "go version go1.22.0 linux/amd64"},
+			},
+			recordedCmds: &recordedCalls,
+		})
+		baseFn := runCmdArgsUpdateFn
+		runCmdArgsUpdateFn = func(c context.Context, name string, args ...string) (string, string, error) {
+			if name == "sudo" && len(args) >= 2 && args[0] == "chown" {
+				recordedCalls = append(recordedCalls, append([]string{name}, args...))
+				return "", "", errors.New("chown failed")
+			}
+			return baseFn(c, name, args...)
+		}
+
+		adpt := &GoAdapter{}
+		res, err := adpt.Update(context.Background(), false)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if res.Success {
+			t.Fatal("expected failure on chown error")
+		}
+		if len(recordedCalls) != 3 {
+			t.Fatalf("recorded calls = %v, want 3 (stage, chown, rm stage)", recordedCalls)
+		}
+		localStage := recordedCalls[0][3]
+		if !equalPrivileges(recordedCalls[2], []string{"sudo", "rm", "-rf", localStage}) {
+			t.Errorf("cleanup call = %v, want rm -rf %s", recordedCalls[2], localStage)
+		}
+	})
+
+	t.Run("missing bin/go in extracted archive aborts before any sudo call", func(t *testing.T) {
+		var recordedCalls [][]string
+		setExecFakes(t, execFakes{
+			lookPath:     map[string]bool{"go": true},
+			cmdArgs:      map[string]fakeResult{"go": {stdout: "go version go1.22.0 linux/amd64"}},
+			recordedCmds: &recordedCalls,
+		})
+		origValid := goStagedValidFn
+		goStagedValidFn = func(string) error { return errors.New("extracted archive missing bin/go") }
+		t.Cleanup(func() { goStagedValidFn = origValid })
+
+		adpt := &GoAdapter{}
+		res, err := adpt.Update(context.Background(), false)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if res.Success {
+			t.Fatal("expected failure when staged bin/go is missing")
+		}
+		if len(recordedCalls) != 0 {
+			t.Fatalf("expected 0 sudo calls, got %v", recordedCalls)
+		}
+	})
+
+	t.Run("swap failure cleans partial target and rolls back with mv -T", func(t *testing.T) {
 		var recordedCalls [][]string
 		setExecFakes(t, execFakes{
 			lookPath: map[string]bool{"go": true},
@@ -2344,20 +2408,18 @@ func TestGo_LinuxAtomicSwapAndRollback(t *testing.T) {
 			t.Fatal("expected failure on swap error, got success")
 		}
 
-		if len(recordedCalls) != 4 {
-			t.Fatalf("recorded calls count = %d, want 4; calls: %v", len(recordedCalls), recordedCalls)
+		if len(recordedCalls) != 9 {
+			t.Fatalf("recorded calls count = %d, want 9; calls: %v", len(recordedCalls), recordedCalls)
 		}
-		if len(recordedCalls[0]) != 4 || recordedCalls[0][0] != "sudo" || recordedCalls[0][1] != "rm" || recordedCalls[0][2] != "-rf" || recordedCalls[0][3] != "/usr/local/go.bak" {
-			t.Errorf("call 0 = %v, want [sudo rm -rf /usr/local/go.bak]", recordedCalls[0])
+		localStage := recordedCalls[0][3]
+		if !equalPrivileges(recordedCalls[6], []string{"sudo", "rm", "-rf", localStage}) {
+			t.Errorf("call 6 = %v, want [sudo rm -rf %s]", recordedCalls[6], localStage)
 		}
-		if len(recordedCalls[1]) != 4 || recordedCalls[1][2] != "/usr/local/go" || recordedCalls[1][3] != "/usr/local/go.bak" {
-			t.Errorf("call 1 = %v, want backup", recordedCalls[1])
+		if !equalPrivileges(recordedCalls[7], []string{"sudo", "rm", "-rf", "/usr/local/go"}) {
+			t.Errorf("call 7 = %v, want [sudo rm -rf /usr/local/go]", recordedCalls[7])
 		}
-		if len(recordedCalls[2]) != 4 || recordedCalls[2][3] != "/usr/local/go" {
-			t.Errorf("call 2 = %v, want swap attempt", recordedCalls[2])
-		}
-		if len(recordedCalls[3]) != 4 || recordedCalls[3][0] != "sudo" || recordedCalls[3][1] != "mv" || recordedCalls[3][2] != "/usr/local/go.bak" || recordedCalls[3][3] != "/usr/local/go" {
-			t.Errorf("call 3 = %v, want [sudo mv /usr/local/go.bak /usr/local/go]", recordedCalls[3])
+		if !equalPrivileges(recordedCalls[8], []string{"sudo", "mv", "-T", "/usr/local/go.bak", "/usr/local/go"}) {
+			t.Errorf("call 8 = %v, want [sudo mv -T /usr/local/go.bak /usr/local/go]", recordedCalls[8])
 		}
 	})
 
@@ -2378,12 +2440,12 @@ func TestGo_LinuxAtomicSwapAndRollback(t *testing.T) {
 			t.Fatalf("expected success, got error: %v", res.Error)
 		}
 
-		if len(recordedCalls) == 0 {
-			t.Fatal("expected privileged calls, got 0")
+		if len(recordedCalls) < 4 {
+			t.Fatalf("expected at least 4 privileged calls, got %d", len(recordedCalls))
 		}
 		wantPreClean := []string{"sudo", "rm", "-rf", "/usr/local/go.bak"}
-		if !equalPrivileges(recordedCalls[0], wantPreClean) {
-			t.Errorf("call 0 = %v, want %v", recordedCalls[0], wantPreClean)
+		if !equalPrivileges(recordedCalls[3], wantPreClean) {
+			t.Errorf("call 3 = %v, want %v", recordedCalls[3], wantPreClean)
 		}
 	})
 
@@ -2409,8 +2471,8 @@ func TestGo_LinuxAtomicSwapAndRollback(t *testing.T) {
 		if res.Error == nil || !strings.Contains(res.Error.Error(), "/usr/local/go.bak") {
 			t.Errorf("error = %v, want mention of /usr/local/go.bak", res.Error)
 		}
-		if len(recordedCalls) != 1 {
-			t.Fatalf("recorded calls count = %d, want 1 (must not move /usr/local/go); calls: %v", len(recordedCalls), recordedCalls)
+		if len(recordedCalls) != 5 {
+			t.Fatalf("recorded calls count = %d, want 5 (stage, chown, chmod, rm bak, rm stage); calls: %v", len(recordedCalls), recordedCalls)
 		}
 	})
 
@@ -2434,7 +2496,7 @@ func TestGo_LinuxAtomicSwapAndRollback(t *testing.T) {
 				cancel()
 				return "", "", context.Canceled
 			}
-			if name == "sudo" && len(args) == 3 && args[0] == "mv" && args[1] == "/usr/local/go.bak" && args[2] == "/usr/local/go" {
+			if name == "sudo" && len(args) == 4 && args[0] == "mv" && args[1] == "-T" && args[2] == "/usr/local/go.bak" && args[3] == "/usr/local/go" {
 				rollbackCalled = true
 				rollbackCtxErr = c.Err()
 				_, rollbackHasDeadline = c.Deadline()
@@ -2451,7 +2513,7 @@ func TestGo_LinuxAtomicSwapAndRollback(t *testing.T) {
 			t.Fatal("expected failure on canceled swap")
 		}
 		if !rollbackCalled {
-			t.Fatal("expected rollback sudo mv /usr/local/go.bak /usr/local/go to be called")
+			t.Fatal("expected rollback sudo mv -T /usr/local/go.bak /usr/local/go to be called")
 		}
 		if rollbackCtxErr != nil {
 			t.Errorf("rollback ctx.Err() = %v, want nil (detached context)", rollbackCtxErr)
@@ -2467,7 +2529,7 @@ func TestGo_LinuxAtomicSwapAndRollback(t *testing.T) {
 			cmdArgs: map[string]fakeResult{
 				"go":                           {stdout: "go version go1.22.0 linux/amd64"},
 				"sudo mv staged /usr/local/go": {err: errors.New("mv: disk full")},
-				"sudo mv /usr/local/go.bak /usr/local/go": {err: errors.New("mv: backup missing")},
+				"sudo mv -T /usr/local/go.bak /usr/local/go": {err: errors.New("mv: backup missing")},
 			},
 		})
 
@@ -2485,6 +2547,29 @@ func TestGo_LinuxAtomicSwapAndRollback(t *testing.T) {
 		msg := res.Error.Error()
 		if !strings.Contains(msg, "disk full") || !strings.Contains(msg, "rollback of /usr/local/go.bak also failed") || !strings.Contains(msg, "backup missing") {
 			t.Errorf("error = %q, want both install and rollback failure details", msg)
+		}
+	})
+
+	t.Run("symlink /usr/bin/go to /usr/local/go/bin/go is classified as manual", func(t *testing.T) {
+		setExecFakes(t, execFakes{
+			goos:         "linux",
+			goBinaryPath: "/usr/bin/go",
+			lookPath:     map[string]bool{"go": true, "apt": true},
+		})
+		origEval := goEvalSymlinksFn
+		goEvalSymlinksFn = func(p string) (string, error) {
+			if p == "/usr/bin/go" {
+				return "/usr/local/go/bin/go", nil
+			}
+			return origEval(p)
+		}
+		t.Cleanup(func() { goEvalSymlinksFn = origEval })
+		goLinuxOwnerMu.Lock()
+		cachedGoToolInfoOK = false
+		goLinuxOwnerMu.Unlock()
+		info := (&GoAdapter{}).Info()
+		if info.Manager["linux"] != "" {
+			t.Errorf("Manager[linux] = %q, want empty for /usr/bin/go -> /usr/local/go/bin/go even when apt is present", info.Manager["linux"])
 		}
 	})
 

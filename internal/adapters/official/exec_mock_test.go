@@ -231,7 +231,9 @@ func setExecFakes(t *testing.T, f execFakes) {
 		if f.goExtractErr != nil {
 			return f.goExtractErr
 		}
-		_ = os.MkdirAll(filepath.Join(destDir, "go", "bin"), 0755)
+		binDir := filepath.Join(destDir, "go", "bin")
+		_ = os.MkdirAll(binDir, 0755)
+		_ = os.WriteFile(filepath.Join(binDir, "go"), []byte("#!/bin/sh\n"), 0755)
 		return nil
 	}
 	goTargetExistsFn = func() bool {
