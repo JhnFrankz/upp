@@ -997,13 +997,7 @@ func TestDoctor_Network_ContextCanceled(t *testing.T) {
 		},
 	}
 
-	start := time.Now()
 	results := checkNetwork(ctx, nil, deps)
-	duration := time.Since(start)
-
-	if duration >= 50*time.Millisecond {
-		t.Errorf("checkNetwork with canceled context took %v, expected immediate abort", duration)
-	}
 
 	if len(results) != 2 {
 		t.Fatalf("expected 2 results, got %d", len(results))

@@ -58,14 +58,14 @@ func TestEngine_Check_GoroutineLeakOnCancellation(t *testing.T) {
 	eng := New(cfg, "linux", WithConcurrency(16))
 
 	const totalAdapters = 50
-	var startedCount atomic.Int32
+	startedCh := make(chan struct{}, totalAdapters)
 	mockAdapters := make([]adapters.Adapter, totalAdapters)
 	for i := 0; i < totalAdapters; i++ {
 		mockAdapters[i] = &testResilienceAdapter{
 			id:   fmt.Sprintf("tool-%02d", i),
 			name: fmt.Sprintf("Tool %02d", i),
 			checkFn: func(ctx context.Context) (adapters.UpdateInfo, error) {
-				startedCount.Add(1)
+				startedCh <- struct{}{}
 				select {
 				case <-ctx.Done():
 					return adapters.UpdateInfo{}, ctx.Err()
@@ -98,10 +98,13 @@ func TestEngine_Check_GoroutineLeakOnCancellation(t *testing.T) {
 		resCh <- checkResult{outcomes: outcomes, err: err}
 	}()
 
-	// Wait until at least several checks have started or 10ms have elapsed, then call cancel()
-	start := time.Now()
-	for startedCount.Load() < 4 && time.Since(start) < 10*time.Millisecond {
-		time.Sleep(1 * time.Millisecond)
+	// Wait until 4 checks have started via channel sync, then cancel().
+	for i := 0; i < 4; i++ {
+		select {
+		case <-startedCh:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("timed out waiting for check %d to start", i+1)
+		}
 	}
 	cancel()
 

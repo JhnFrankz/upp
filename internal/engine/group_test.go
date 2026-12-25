@@ -75,8 +75,8 @@ func TestGroupOrder_PerPlatformResolution(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tools := []adapters.Adapter{
-				official.AdapterByName(tt.manager),
 				official.AdapterByName("gh"),
+				official.AdapterByName(tt.manager),
 			}
 			ordered := GroupOrder(tools, tt.os)
 			if got, want := adapterNames(ordered), []string{tt.manager, "gh"}; !slices.Equal(got, want) {
@@ -253,7 +253,7 @@ func TestGroupByOwner_PerPlatformBuckets(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			manager := official.AdapterByName(tt.managerID)
 			gh := official.AdapterByName("gh")
-			tools := []adapters.Adapter{manager, gh}
+			tools := []adapters.Adapter{gh, manager}
 
 			groups := GroupByOwner(tools, tt.os)
 			if len(groups) != 1 {
@@ -372,7 +372,7 @@ func TestGroupByOwner_CustomToolBucketedUnderManager(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewCustomAdapter() error: %v", err)
 	}
-	groups := GroupByOwner([]adapters.Adapter{brew, custom}, platform.OSMacOS)
+	groups := GroupByOwner([]adapters.Adapter{custom, brew}, platform.OSMacOS)
 	if len(groups) != 1 || groups[0].Header != "Homebrew" {
 		t.Fatalf("group = %+v, want a single Homebrew group", groups)
 	}
@@ -432,8 +432,8 @@ func TestGroupByOwner_AllStandalone(t *testing.T) {
 func TestGroupByOwner_WithAllAdaptersArgument(t *testing.T) {
 	brew := official.AdapterByName("brew")
 	gh := official.AdapterByName("gh")
-	tools := []adapters.Adapter{brew, gh}
-	all := []adapters.Adapter{brew, gh}
+	tools := []adapters.Adapter{gh, brew}
+	all := []adapters.Adapter{gh, brew}
 
 	groups := GroupByOwner(tools, platform.OSMacOS, all)
 	if len(groups) != 1 {

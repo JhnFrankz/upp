@@ -441,6 +441,46 @@ func TestPrepare(t *testing.T) {
 		}
 	})
 
+	t.Run("windows zip happy path", func(t *testing.T) {
+		winAmd64 := platform.Platform{OS: platform.OSWindows, Arch: platform.ArchX86_64}
+		var zbuf bytes.Buffer
+		zw := zip.NewWriter(&zbuf)
+		w, err := zw.Create("upp-windows-amd64/upp.exe")
+		if err != nil {
+			t.Fatalf("create zip entry: %v", err)
+		}
+		if _, err := w.Write([]byte("win-binary-bytes")); err != nil {
+			t.Fatalf("write zip entry: %v", err)
+		}
+		if err := zw.Close(); err != nil {
+			t.Fatalf("close zip writer: %v", err)
+		}
+		archive := zbuf.Bytes()
+		ts := newReleaseServer(t, http.StatusOK, `{"tag_name":"v0.1.1"}`,
+			archive, []byte(checksumLine(t, archive, "upp-windows-amd64.zip")), nil)
+		defer ts.Close()
+		c, _ := newTestClient(t, ts)
+
+		rel, binPath, err := Prepare(context.Background(), c, Version{Tag: [3]int{0, 1, 0}}, winAmd64)
+		if err != nil {
+			t.Fatalf("Prepare(windows zip): %v", err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(filepath.Dir(binPath)) })
+		if rel.Tag != "v0.1.1" {
+			t.Errorf("Prepare release = %+v, want tag v0.1.1", rel)
+		}
+		if filepath.Base(binPath) != "upp.exe" {
+			t.Errorf("prepared binary name = %q, want upp.exe", filepath.Base(binPath))
+		}
+		data, err := os.ReadFile(binPath)
+		if err != nil {
+			t.Fatalf("read prepared binary: %v", err)
+		}
+		if string(data) != "win-binary-bytes" {
+			t.Errorf("prepared binary = %q, want win-binary-bytes", data)
+		}
+	})
+
 	t.Run("dev build fails before any network", func(t *testing.T) {
 		var reqs atomic.Int32
 		ts := newReleaseServer(t, http.StatusOK, `{"tag_name":"v0.1.1"}`, nil, nil, &reqs)
@@ -766,9 +806,6 @@ func skipIfRoot(t *testing.T) {
 }
 
 func TestReplace(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("self-update binary replacement is not supported on Windows")
-	}
 	oldBytes := []byte("old-binary-bytes")
 	newBytes := []byte("brand-new-binary")
 
@@ -836,6 +873,9 @@ func TestReplace(t *testing.T) {
 	})
 
 	t.Run("resolves symlink and replaces the target", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("symlink creation requires elevated privileges on Windows")
+		}
 		root := t.TempDir()
 		if resolved, err := filepath.EvalSymlinks(root); err == nil {
 			root = resolved
@@ -874,6 +914,9 @@ func TestReplace(t *testing.T) {
 	})
 
 	t.Run("unwritable directory fails with ErrNotWritable and changes nothing", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("chmod 0555 writability test applies to non-root unix")
+		}
 		skipIfRoot(t)
 		dir, binPath, newPath := newFixture(t)
 		if err := os.Chmod(dir, 0o555); err != nil {
