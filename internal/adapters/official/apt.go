@@ -92,7 +92,22 @@ func (a *AptAdapter) CheckPackage(ctx context.Context, pkg string) (adapters.Upd
 	if current == "unknown" && latest == "unknown" {
 		return adapters.UpdateInfo{}, nil
 	}
-	updateAvailable := current != "unknown" && latest != "unknown" && current != latest
+	updateAvailable := false
+	if current != "unknown" && latest != "unknown" && current != latest {
+		if lookPath("dpkg") {
+			_, cmpErr := commandOutputErr(ctx, "dpkg", "--compare-versions", current, "lt", latest)
+			switch {
+			case cmpErr == nil:
+				updateAvailable = true
+			case isExitCode(cmpErr, 1):
+				updateAvailable = false
+			default:
+				return adapters.UpdateInfo{}, cmpErr
+			}
+		} else {
+			updateAvailable = true
+		}
+	}
 
 	return adapters.UpdateInfo{
 		CurrentVersion:  current,

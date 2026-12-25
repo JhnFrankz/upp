@@ -75,7 +75,7 @@ func prepareSudoUpdate(ctx context.Context, goos, name string, args []string) (s
 	if err := adapters.EnsureSudoAuthForOS(ctx, goos); err != nil {
 		return "", nil, err
 	}
-	return name, adapters.PrepareSudoArgsForOS(goos, name, args), nil
+	return name, adapters.PrepareSudoArgsForOSCtx(ctx, goos, name, args), nil
 }
 
 // validatePackageName enforces a strict character allowlist on package names
@@ -314,6 +314,7 @@ func executeUpdateCmd(ctx context.Context, cfg updateExecConfig) (adapters.Resul
 		if cfg.allowErr != nil && cfg.allowErr(err) {
 			return adapters.Result{
 				Success:    true,
+				NoUpdate:   true,
 				Before:     cfg.before,
 				After:      cfg.before,
 				Privileges: cfg.privileges,

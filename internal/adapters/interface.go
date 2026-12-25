@@ -111,6 +111,7 @@ type UpdateInfo struct {
 // Result holds the outcome of an Update() call.
 type Result struct {
 	Success    bool
+	NoUpdate   bool // true when the update command succeeded because no update applied
 	Before     string
 	After      string
 	Error      error

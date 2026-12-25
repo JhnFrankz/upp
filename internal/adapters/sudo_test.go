@@ -139,3 +139,26 @@ func TestEnsureSudoAuthForOS_SkipsNonInteractiveCI(t *testing.T) {
 		t.Fatalf("EnsureSudoAuthForOS(non-interactive) error = %v, want nil", err)
 	}
 }
+
+func TestPrepareSudoArgsForOSCtx_TimestampTimeoutZero(t *testing.T) {
+	restore := SetSudoTestSeams(func() bool { return true }, func(context.Context) error { return nil })
+	defer restore()
+
+	origCached := sudoCachedCheckFn
+	defer func() { sudoCachedCheckFn = origCached }()
+	sudoCachedCheckFn = func(context.Context) error { return errors.New("a password is required") }
+
+	if err := EnsureSudoAuthForOS(context.Background(), "linux"); err != nil {
+		t.Fatalf("EnsureSudoAuthForOS() error = %v", err)
+	}
+
+	gotTTY := PrepareSudoArgsForOSCtx(context.Background(), "linux", "sudo", []string{"apt", "update"})
+	if slices.Contains(gotTTY, "-n") {
+		t.Errorf("interactive TTY with timestamp_timeout=0: got %v, want -n omitted", gotTTY)
+	}
+
+	gotCI := PrepareSudoArgsForOSCtx(WithNonInteractive(context.Background()), "linux", "sudo", []string{"apt", "update"})
+	if !slices.Equal(gotCI, []string{"-n", "apt", "update"}) {
+		t.Errorf("non-interactive/CI with timestamp_timeout=0: got %v, want [-n apt update]", gotCI)
+	}
+}

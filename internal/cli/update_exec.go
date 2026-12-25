@@ -199,6 +199,17 @@ func (s *UpdateSession) ExecutePlannedUpdate(p engine.PlannedUpdate, a adapters.
 	}
 
 	if result.Success {
+		if result.NoUpdate {
+			ver := result.Before
+			if ver == "" || ver == "unknown" {
+				ver = p.CurrentVersion
+			}
+			return output.ToolResult{
+				Name:    p.ToolName,
+				Status:  output.StatusCurrent,
+				Version: ver,
+			}
+		}
 		ver := result.After
 		if ver == "" && p.LatestVersion != "" {
 			ver = p.LatestVersion

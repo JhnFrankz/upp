@@ -56,7 +56,7 @@ func parseBrewOutdatedPackageJSONErr(out, pkg string) (current, latest string, f
 	if trimmed == "[]" || trimmed == "" {
 		return "", "", false, nil
 	}
-	if idx := strings.IndexAny(trimmed, "{["); idx > 0 {
+	if idx := findJSONStartLine(trimmed); idx > 0 {
 		trimmed = strings.TrimSpace(trimmed[idx:])
 	}
 	if trimmed == "[]" || trimmed == "" {
@@ -96,6 +96,31 @@ func parseBrewOutdatedPackageJSONErr(out, pkg string) (current, latest string, f
 	}
 	found = current != matched.CurrentVersion && matched.CurrentVersion != ""
 	return current, matched.CurrentVersion, found, nil
+}
+
+// findJSONStartLine returns the byte offset of the first line whose trimmed
+// content starts with '{' or '[', so non-JSON banners containing brackets
+// (e.g. "==> Warning: [deprecated] ...") do not break JSON decoding.
+func findJSONStartLine(s string) int {
+	offset := 0
+	for offset < len(s) {
+		end := strings.IndexByte(s[offset:], '\n')
+		var line string
+		if end < 0 {
+			line = s[offset:]
+		} else {
+			line = s[offset : offset+end]
+		}
+		trimmed := strings.TrimLeft(line, " \t\r")
+		if len(trimmed) > 0 && (trimmed[0] == '{' || trimmed[0] == '[') {
+			return offset
+		}
+		if end < 0 {
+			break
+		}
+		offset += end + 1
+	}
+	return -1
 }
 
 // nextField extracts the next whitespace-delimited token and returns the token and remaining string.
