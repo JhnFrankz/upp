@@ -2,10 +2,12 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 
 	"github.com/JhnFrankz/upp/internal/adapters"
 	"github.com/JhnFrankz/upp/internal/config"
@@ -21,9 +23,13 @@ func NewUpdateCommand(gf *GlobalFlags) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "update",
+		Args:  cobra.NoArgs,
 		Short: "Apply updates to enabled tools",
 		Long:  "Process each enabled tool: detect, check, confirm, and update.",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if cmd.Flags().Changed("only") && len(ParseFilter(gf.Only)) == 0 {
+				return fmt.Errorf("invalid --only filter %q: no tool names specified", gf.Only)
+			}
 			d := cliDeps.update
 			if d.in == nil {
 				d.in = cmd.InOrStdin()
@@ -54,6 +60,9 @@ type updateDeps struct {
 	// (design D2: TTY && !ci && !quiet && !dry-run). Zero value = production
 	// stdinIsTTY().
 	stdinIsTTY func() bool
+	// stdoutIsTTY reports whether stdout is a TTY. Zero value defaults to
+	// writerIsTTY when stdinIsTTY is also nil.
+	stdoutIsTTY func(io.Writer) bool
 	// selector runs the pending-set checkbox selector (design D2/D9) and
 	// returns the selected tool IDs plus whether the user canceled. Zero
 	// value = production CheckboxSelector over os.Stdout/os.Stdin.
@@ -190,15 +199,29 @@ func runUpdateContext(ctx context.Context, gf *GlobalFlags, uf *UpdateFlags, dep
 	sess := NewUpdateSession(ctx, gf, uf, r, resolved.eng, resolved.allAdapters, resolved.osName, in, out, errOut)
 	sess.Selector = deps.selector
 
-	// Interactive gate (design D2): selector only when stdin is a TTY and
-	// --ci, --quiet, and --dry-run are all unset. Any other combination keeps
-	// sequential behavior.
-	if deps.stdinIsTTY == nil {
-		deps.stdinIsTTY = stdinIsTTY
+	// Interactive gate (design D2): selector only when both stdin and stdout
+	// are TTYs and --ci, --quiet, and --dry-run are all unset. Any other
+	// combination keeps sequential behavior.
+	stdinProbe := deps.stdinIsTTY
+	stdoutProbe := deps.stdoutIsTTY
+	if stdinProbe == nil {
+		stdinProbe = stdinIsTTY
+		if stdoutProbe == nil {
+			stdoutProbe = writerIsTTY
+		}
 	}
-	if deps.stdinIsTTY() && !gf.CI && !gf.Quiet && !uf.DryRun {
+	isStdoutTTY := true
+	if stdoutProbe != nil {
+		isStdoutTTY = stdoutProbe(out)
+	}
+	if stdinProbe() && isStdoutTTY && !gf.CI && !gf.Quiet && !uf.DryRun {
 		return sess.RunInteractive(resolved.filteredAdapters)
 	}
 
 	return sess.RunSequential(resolved.filteredAdapters)
+}
+
+func writerIsTTY(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	return ok && term.IsTerminal(int(f.Fd()))
 }

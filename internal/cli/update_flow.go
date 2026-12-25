@@ -112,6 +112,7 @@ func (s *UpdateSession) RunSequential(filteredAdapters []adapters.Adapter) error
 				Error:  oc.Err,
 				Stderr: oc.Stderr,
 			}
+			s.Renderer.ToolLine(results[i])
 			hasFailure = true
 		case engine.StatusCurrent, engine.StatusAvailable:
 			u, isUpdate := updatesByTool[toolSelectionID(a)]
@@ -257,6 +258,18 @@ func (s *UpdateSession) RunInteractive(filteredAdapters []adapters.Adapter) erro
 	}
 	if err := s.Ctx.Err(); err != nil {
 		return err
+	}
+	if s.GlobalFlags.Verbose {
+		for _, oc := range outcomes {
+			if oc.Status == engine.StatusFailed && (oc.Stderr != "" || oc.Err != nil) {
+				s.Renderer.ToolLine(output.ToolResult{
+					Name:   oc.ToolName,
+					Status: output.StatusFailed,
+					Error:  oc.Err,
+					Stderr: oc.Stderr,
+				})
+			}
+		}
 	}
 
 	// The engine's plan is the single source of truth for identity, pending

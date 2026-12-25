@@ -848,3 +848,20 @@ func TestValidate_CaseInsensitiveCustomCollisions(t *testing.T) {
 		}
 	})
 }
+
+func TestCacheDir_RejectsRelativeEnv(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", ".")
+
+	dir, err := CacheDir()
+	if err != nil {
+		t.Fatalf("CacheDir() error = %v", err)
+	}
+	if !filepath.IsAbs(dir) {
+		t.Fatalf("CacheDir() = %q, want absolute path", dir)
+	}
+	if filepath.Base(filepath.Clean(dir)) != "upp" {
+		t.Fatalf("CacheDir() = %q, want basename upp", dir)
+	}
+}

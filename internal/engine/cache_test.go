@@ -178,3 +178,43 @@ func TestCheckCache_CorruptFileFallsBack(t *testing.T) {
 		t.Fatalf("expected live fallback on corrupt cache, got status=%v calls=%d", outcomes[0].Status, a.calls.Load())
 	}
 }
+
+func TestCheckCache_InvalidateBlocksStaleSaveAndConfigChangeInvalidates(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	cfgDir := filepath.Join(home, ".config", "upp")
+	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfgFile := filepath.Join(cfgDir, "config.toml")
+	if err := os.WriteFile(cfgFile, []byte("version = 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cachePath := filepath.Join(t.TempDir(), "check-cache.json")
+	c := newCheckCache(cachePath, 60*time.Second)
+	started := c.now()
+	c.Invalidate()
+	// Save started before Invalidate must NOT resurrect stale entries.
+	c.Save(platform.OSLinux, map[string]cachedOutcome{
+		"npm": {ToolID: "npm", ToolName: "npm", Status: StatusCurrent, CheckedAt: started},
+	}, started)
+	if loaded := c.Load(platform.OSLinux); len(loaded) != 0 {
+		t.Fatalf("expected stale Save after Invalidate to be dropped, got %+v", loaded)
+	}
+
+	// Fresh Save after Invalidate succeeds, then changing config.toml invalidates Load.
+	freshTime := c.now().Add(time.Millisecond)
+	c.Save(platform.OSLinux, map[string]cachedOutcome{
+		"npm": {ToolID: "npm", ToolName: "npm", Status: StatusCurrent, CheckedAt: freshTime},
+	}, freshTime)
+	if loaded := c.Load(platform.OSLinux); len(loaded) != 1 {
+		t.Fatalf("expected 1 cached entry after fresh Save, got %+v", loaded)
+	}
+	if err := os.WriteFile(cfgFile, []byte("version = 1\n[tools.npm]\nenabled = false\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if loaded := c.Load(platform.OSLinux); len(loaded) != 0 {
+		t.Fatalf("expected config change to invalidate cache, got %+v", loaded)
+	}
+}

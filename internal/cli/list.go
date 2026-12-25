@@ -18,9 +18,13 @@ import (
 func NewListCommand(gf *GlobalFlags) *cobra.Command {
 	return &cobra.Command{
 		Use:   "list",
+		Args:  cobra.NoArgs,
 		Short: "List detected tools and their status",
 		Long:  "Show all tools available on the current platform with installation status.",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if cmd.Flags().Changed("only") && len(ParseFilter(gf.Only)) == 0 {
+				return fmt.Errorf("invalid --only filter %q: no tool names specified", gf.Only)
+			}
 			d := cliDeps.list
 			if d.out == nil {
 				d.out = cmd.OutOrStdout()

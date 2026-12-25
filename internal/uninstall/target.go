@@ -79,8 +79,8 @@ func DiscoverTargets(execPath, configDir, cacheDir string) ([]Target, error) {
 		}
 	}
 
-	// 3. Configuration directory
-	if configDir != "" {
+	// 3. Configuration directory (only absolute paths ending in "upp")
+	if isSafeRemovableDir(configDir) {
 		stat, err := os.Stat(configDir)
 		exists := err == nil && stat.IsDir()
 		targets = append(targets, Target{
@@ -90,8 +90,8 @@ func DiscoverTargets(execPath, configDir, cacheDir string) ([]Target, error) {
 		})
 	}
 
-	// 4. Cache directory
-	if cacheDir != "" && cacheDir != configDir {
+	// 4. Cache directory (only absolute paths ending in "upp")
+	if isSafeRemovableDir(cacheDir) && cacheDir != configDir {
 		stat, err := os.Stat(cacheDir)
 		exists := err == nil && stat.IsDir()
 		targets = append(targets, Target{
@@ -102,6 +102,15 @@ func DiscoverTargets(execPath, configDir, cacheDir string) ([]Target, error) {
 	}
 
 	return targets, nil
+}
+
+// isSafeRemovableDir prevents uninstall from ever accepting a relative or
+// arbitrary directory (e.g. from a hostile XDG_CACHE_HOME=. or APPDATA).
+func isSafeRemovableDir(dir string) bool {
+	if dir == "" || !filepath.IsAbs(dir) {
+		return false
+	}
+	return strings.EqualFold(filepath.Base(filepath.Clean(dir)), "upp")
 }
 
 func isBackupName(binName, candidate string) bool {

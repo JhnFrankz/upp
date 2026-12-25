@@ -37,6 +37,7 @@ const (
 func NewSelfUpdateCommand(gf *GlobalFlags) *cobra.Command {
 	return &cobra.Command{
 		Use:   "self-update",
+		Args:  cobra.NoArgs,
 		Short: "Update the upp binary itself",
 		Long: "Check for a newer upp release, verify its sha256 checksum, and replace the current binary after confirmation. " +
 			"--only is ignored: it filters tools for list and update, not releases.",

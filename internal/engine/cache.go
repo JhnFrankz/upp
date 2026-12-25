@@ -6,9 +6,12 @@ import (
 	"hash/fnv"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/JhnFrankz/upp/internal/adapters"
+	"github.com/JhnFrankz/upp/internal/config"
 )
 
 // DefaultCheckCacheTTL is the short validity window for persisted check results
@@ -16,7 +19,7 @@ import (
 // re-probing package managers and remote registries.
 const DefaultCheckCacheTTL = 60 * time.Second
 
-const checkCacheVersion = 1
+const checkCacheVersion = 2
 
 type cachedOutcome struct {
 	ToolID          string      `json:"tool_id"`
@@ -29,10 +32,11 @@ type cachedOutcome struct {
 }
 
 type checkCacheFile struct {
-	Version  int                      `json:"version"`
-	OS       string                   `json:"os"`
-	PathHash string                   `json:"path_hash"`
-	Entries  map[string]cachedOutcome `json:"entries"`
+	Version    int                      `json:"version"`
+	OS         string                   `json:"os"`
+	PathHash   string                   `json:"path_hash"`
+	ConfigHash string                   `json:"config_hash"`
+	Entries    map[string]cachedOutcome `json:"entries"`
 }
 
 type checkCache struct {
@@ -65,7 +69,39 @@ func pathHash() string {
 	return fmt.Sprintf("%016x", h.Sum64())
 }
 
-// Load returns fresh cached outcomes matching osName and the current PATH.
+func configHash() string {
+	h := fnv.New64a()
+	if cfgPath, err := config.ConfigPath(); err == nil && cfgPath != "" {
+		if data, rerr := os.ReadFile(cfgPath); rerr == nil {
+			_, _ = h.Write([]byte("present:"))
+			_, _ = h.Write(data)
+			return fmt.Sprintf("%016x", h.Sum64())
+		}
+	}
+	_, _ = h.Write([]byte("missing"))
+	return fmt.Sprintf("%016x", h.Sum64())
+}
+
+func (c *checkCache) invalidationMarkerPath() string {
+	return c.path + ".inv"
+}
+
+func (c *checkCache) invalidatedAfter(startedAt time.Time) bool {
+	if c == nil || c.path == "" || startedAt.IsZero() {
+		return false
+	}
+	data, err := os.ReadFile(c.invalidationMarkerPath())
+	if err != nil {
+		return false
+	}
+	invNano, err := strconv.ParseInt(strings.TrimSpace(string(data)), 10, 64)
+	if err != nil {
+		return false
+	}
+	return invNano >= startedAt.UnixNano()
+}
+
+// Load returns fresh cached outcomes matching osName, PATH, and config hash.
 // Missing, corrupt, or mismatched cache files return an empty map.
 func (c *checkCache) Load(osName string) map[string]cachedOutcome {
 	if c == nil || c.path == "" {
@@ -79,7 +115,7 @@ func (c *checkCache) Load(osName string) map[string]cachedOutcome {
 	if err := json.Unmarshal(data, &f); err != nil {
 		return nil
 	}
-	if f.Version != checkCacheVersion || f.OS != osName || f.PathHash != pathHash() {
+	if f.Version != checkCacheVersion || f.OS != osName || f.PathHash != pathHash() || f.ConfigHash != configHash() {
 		return nil
 	}
 	now := c.now()
@@ -95,9 +131,14 @@ func (c *checkCache) Load(osName string) map[string]cachedOutcome {
 	return fresh
 }
 
-// Save atomically persists entries to disk (best-effort).
-func (c *checkCache) Save(osName string, entries map[string]cachedOutcome) {
+// Save atomically persists entries to disk (best-effort). If startedAt is
+// provided and an Invalidate occurred at or after startedAt, the save is
+// skipped so concurrent read-only checks cannot resurrect stale entries.
+func (c *checkCache) Save(osName string, entries map[string]cachedOutcome, startedAt ...time.Time) {
 	if c == nil || c.path == "" || len(entries) == 0 {
+		return
+	}
+	if len(startedAt) > 0 && c.invalidatedAfter(startedAt[0]) {
 		return
 	}
 	dir := filepath.Dir(c.path)
@@ -117,10 +158,11 @@ func (c *checkCache) Save(osName string, entries map[string]cachedOutcome) {
 	}()
 
 	payload := checkCacheFile{
-		Version:  checkCacheVersion,
-		OS:       osName,
-		PathHash: pathHash(),
-		Entries:  entries,
+		Version:    checkCacheVersion,
+		OS:         osName,
+		PathHash:   pathHash(),
+		ConfigHash: configHash(),
+		Entries:    entries,
 	}
 	if err := json.NewEncoder(tmp).Encode(payload); err != nil {
 		_ = tmp.Close()
@@ -136,12 +178,18 @@ func (c *checkCache) Save(osName string, entries map[string]cachedOutcome) {
 	renamed = true
 }
 
-// Invalidate deletes the cache file if it exists.
+// Invalidate deletes the cache file and records a monotonic invalidation
+// timestamp so in-flight checks started earlier cannot resurrect stale data.
 func (c *checkCache) Invalidate() {
 	if c == nil || c.path == "" {
 		return
 	}
 	_ = os.Remove(c.path)
+	dir := filepath.Dir(c.path)
+	if err := os.MkdirAll(dir, 0o755); err == nil {
+		stamp := strconv.FormatInt(c.now().UnixNano(), 10)
+		_ = os.WriteFile(c.invalidationMarkerPath(), []byte(stamp), 0o600)
+	}
 }
 
 func (e cachedOutcome) toCheckOutcome() CheckOutcome {
