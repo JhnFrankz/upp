@@ -1085,7 +1085,7 @@ func TestPlan_RowClassRiskCommands(t *testing.T) {
 			all:       []adapters.Adapter{official.AdapterByName("nvm")},
 			id:        "nvm",
 			toolName:  "Node Version Manager",
-			wantRisk:  "bash -c 'source \"${NVM_DIR:-$HOME/.nvm}/nvm.sh\" >/dev/null 2>&1 && nvm install --lts'",
+			wantRisk:  "bash -c 'source \"${NVM_DIR:-$HOME/.nvm}/nvm.sh\" >/dev/null 2>&1 && nvm install --lts --default'",
 			wantMgrID: "",
 			wantPrivs: nil,
 		},

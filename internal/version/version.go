@@ -236,36 +236,116 @@ func IsVersionLike(s string) bool {
 	return dotFound
 }
 
-// CompareSemver compares two semver strings (tolerating optional "v" prefix) numerically.
+// CompareSemver compares two semver strings (tolerating optional "v" prefix,
+// "+build" metadata, 2-part versions like "1.20", and Go pre-release tags like
+// "1.24rc1" / "1.24beta2") using SemVer 2.0.0 §11 precedence rules.
 // Returns -1 if a < b, 0 if a == b, 1 if a > b. Returns 0 and false if either cannot be parsed.
 func CompareSemver(a, b string) (int, bool) {
-	va, okA := parseSemverTag(a)
+	ca, preA, okA := parseSemverParts(a)
 	if !okA {
 		return 0, false
 	}
-	vb, okB := parseSemverTag(b)
+	cb, preB, okB := parseSemverParts(b)
 	if !okB {
 		return 0, false
 	}
 	for i := 0; i < 3; i++ {
-		if va[i] < vb[i] {
+		if ca[i] < cb[i] {
 			return -1, true
 		}
-		if va[i] > vb[i] {
+		if ca[i] > cb[i] {
 			return 1, true
 		}
 	}
-	return 0, true
+	return comparePreRelease(preA, preB), true
 }
 
-func parseSemverTag(s string) ([3]int, bool) {
+func parseSemverParts(s string) ([3]int, string, bool) {
+	s = strings.TrimSpace(s)
 	if strings.HasPrefix(s, "v") || strings.HasPrefix(s, "V") {
 		s = s[1:]
 	}
-	tagPart, _, _ := strings.Cut(s, "-")
+	// Strip build metadata per SemVer 2.0.0 §10.
+	s, _, _ = strings.Cut(s, "+")
+	tagPart, pre, hasHyphen := strings.Cut(s, "-")
+	// Normalize Go-style pre-releases such as "1.24rc1" or "1.24beta2".
+	if !hasHyphen {
+		for _, marker := range []string{"alpha", "beta", "rc"} {
+			if idx := strings.Index(strings.ToLower(tagPart), marker); idx > 0 {
+				num := tagPart[idx+len(marker):]
+				pre = marker
+				if num != "" {
+					pre += "." + num
+				}
+				tagPart = tagPart[:idx]
+				break
+			}
+		}
+	}
+	// Allow 2-part versions like "1.20" -> "1.20.0".
+	if strings.Count(tagPart, ".") == 1 && tagPart != "" {
+		tagPart += ".0"
+	}
 	tag, err := parseTag(tagPart)
 	if err != nil {
-		return [3]int{}, false
+		return [3]int{}, "", false
 	}
-	return tag, true
+	return tag, pre, true
+}
+
+// comparePreRelease implements SemVer 2.0.0 §11.4 precedence comparison.
+func comparePreRelease(a, b string) int {
+	if a == b {
+		return 0
+	}
+	if a == "" {
+		return 1 // release > pre-release
+	}
+	if b == "" {
+		return -1
+	}
+	pa := strings.Split(a, ".")
+	pb := strings.Split(b, ".")
+	n := min(len(pa), len(pb))
+	for i := 0; i < n; i++ {
+		if pa[i] == pb[i] {
+			continue
+		}
+		numA, isNumA := parseAllDigits(pa[i])
+		numB, isNumB := parseAllDigits(pb[i])
+		switch {
+		case isNumA && isNumB:
+			if numA < numB {
+				return -1
+			}
+			return 1
+		case isNumA:
+			return -1 // numeric identifiers always have lower precedence
+		case isNumB:
+			return 1
+		case pa[i] < pb[i]:
+			return -1
+		default:
+			return 1
+		}
+	}
+	if len(pa) < len(pb) {
+		return -1
+	}
+	return 1
+}
+
+func parseAllDigits(s string) (int, bool) {
+	if s == "" {
+		return 0, false
+	}
+	n := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		n = n*10 + int(c-'0')
+	}
+	return n, true
 }

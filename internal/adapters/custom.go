@@ -124,8 +124,15 @@ func (c *CustomAdapter) Check(ctx context.Context) (UpdateInfo, error) {
 		return UpdateInfo{}, fmt.Errorf("%w: tool %q is not installed (binary %q not found on PATH)", ErrNotInstalled, c.id, base)
 	}
 
-	stdout, _, err := shellExecWithTimeoutFn(ctx, c.checkCmd, CheckTimeout)
+	stdout, stderr, err := shellExecWithTimeoutFn(ctx, c.checkCmd, CheckTimeout)
 	if err != nil {
+		trimmed := strings.TrimSpace(stderr)
+		if len(trimmed) > 200 {
+			trimmed = trimmed[:200] + "..."
+		}
+		if trimmed != "" {
+			return UpdateInfo{}, fmt.Errorf("check command failed for %s: %s: %w", c.id, trimmed, err)
+		}
 		return UpdateInfo{}, fmt.Errorf("check command failed for %s: %w", c.id, err)
 	}
 

@@ -53,17 +53,21 @@ func (a *ScoopAdapter) Check(ctx context.Context) (adapters.UpdateInfo, error) {
 	if err != nil {
 		return adapters.UpdateInfo{}, err
 	}
+	updateAvailable := false
 	if out != "" {
 		if cur, lat, ok := parseScoopStatusOutput(out); ok {
 			current = cur
 			latest = lat
+			updateAvailable = current != "unknown" && latest != "unknown" && current != latest
+		} else if scoopStatusMentionsOutOfDate(out) {
+			updateAvailable = true
 		}
 	}
 
 	return adapters.UpdateInfo{
 		CurrentVersion:  current,
 		LatestVersion:   latest,
-		UpdateAvailable: current != "unknown" && latest != "unknown" && current != latest,
+		UpdateAvailable: updateAvailable,
 	}, nil
 }
 
@@ -109,26 +113,20 @@ func (a *ScoopAdapter) CheckPackage(ctx context.Context, pkg string) (adapters.U
 		return adapters.UpdateInfo{}, err
 	}
 
-	current := "unknown"
-	latest := "unknown"
-	found := false
 	out, err := scoopStatusOutput(ctx)
 	if err != nil {
 		return adapters.UpdateInfo{}, err
 	}
 	if out != "" {
 		if cur, lat, ok := parseScoopPackageStatusOutput(out, pkg); ok {
-			current = cur
-			latest = lat
-			found = true
+			return adapters.UpdateInfo{
+				CurrentVersion:  cur,
+				LatestVersion:   lat,
+				UpdateAvailable: cur != "" && lat != "" && cur != lat,
+			}, nil
 		}
 	}
-
-	return adapters.UpdateInfo{
-		CurrentVersion:  current,
-		LatestVersion:   latest,
-		UpdateAvailable: found && current != "unknown" && latest != "unknown" && current != latest,
-	}, nil
+	return adapters.UpdateInfo{}, nil
 }
 
 // UpdatePackage runs the per-package update command for an owned tool under scoop.

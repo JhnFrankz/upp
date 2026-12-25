@@ -339,7 +339,7 @@ func (a *GoAdapter) Update(ctx context.Context, dryRun bool) (adapters.Result, e
 
 var (
 	goManager        = map[string]string{"macos": "brew", "windows": "winget"}
-	goManagerPackage = map[string]string{"macos": "golang", "windows": "GoLang.Go"}
+	goManagerPackage = map[string]string{"macos": "go", "windows": "GoLang.Go"}
 	goInfo           = adapters.ToolInfo{
 		ID:             "go",
 		Name:           "Go",
@@ -359,20 +359,20 @@ var (
 	// goInfoUnmanaged is returned when Go is installed outside any supported
 	// manager or standard /usr/local/go path (e.g. non-standard Linux binary,
 	// macOS without brew, Windows without winget). PolicyGated prevents
-	// engine.Plan from scheduling an update that always fails.
+	// engine.Plan from scheduling an update that always fails, and empty
+	// Manager/ManagerPackage prevent Plan from overriding PolicyGated with an
+	// absent manager (F-22).
 	goInfoUnmanaged = adapters.ToolInfo{
-		ID:             "go",
-		Name:           "Go",
-		Platforms:      platformsLinuxMacOSWindows,
-		Trust:          security.TrustOfficial,
-		UpdatePolicy:   adapters.PolicyGated,
-		Kind:           adapters.KindTool,
-		Manager:        goManager,
-		ManagerPackage: goManagerPackage,
+		ID:           "go",
+		Name:         "Go",
+		Platforms:    platformsLinuxMacOSWindows,
+		Trust:        security.TrustOfficial,
+		UpdatePolicy: adapters.PolicyGated,
+		Kind:         adapters.KindTool,
 	}
 
 	goManagerApt        = map[string]string{"linux": "apt", "macos": "brew", "windows": "winget"}
-	goManagerPackageApt = map[string]string{"linux": "golang-go", "macos": "golang", "windows": "GoLang.Go"}
+	goManagerPackageApt = map[string]string{"linux": "golang-go", "macos": "go", "windows": "GoLang.Go"}
 	goInfoApt           = adapters.ToolInfo{
 		ID:             "go",
 		Name:           "Go",
@@ -385,7 +385,7 @@ var (
 	}
 
 	goManagerPacman        = map[string]string{"linux": "pacman", "macos": "brew", "windows": "winget"}
-	goManagerPackagePacman = map[string]string{"linux": "go", "macos": "golang", "windows": "GoLang.Go"}
+	goManagerPackagePacman = map[string]string{"linux": "go", "macos": "go", "windows": "GoLang.Go"}
 	goInfoPacman           = adapters.ToolInfo{
 		ID:             "go",
 		Name:           "Go",

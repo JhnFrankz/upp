@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"path"
+	"strings"
 	"sync"
 
 	"github.com/JhnFrankz/upp/internal/adapters"
@@ -48,7 +50,14 @@ func fetchOpenCodeLatestTag(ctx context.Context) (string, error) {
 		resp.StatusCode == http.StatusSeeOther {
 		loc := resp.Header.Get("Location")
 		if loc != "" {
-			return path.Base(loc), nil
+			u, perr := url.Parse(loc)
+			if perr != nil {
+				return "", fmt.Errorf("invalid redirect Location header %q: %w", loc, perr)
+			}
+			if !strings.Contains(u.Path, "/releases/tag/") {
+				return "", fmt.Errorf("unexpected redirect Location path %q", u.Path)
+			}
+			return path.Base(u.Path), nil
 		}
 	}
 	return "", fmt.Errorf("unexpected status %d or missing Location header", resp.StatusCode)

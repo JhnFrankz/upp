@@ -68,6 +68,12 @@ func ExecShellWithTimeoutForOS(ctx context.Context, goos, command string, timeou
 // ExecArgsWithTimeoutForOS runs an explicit command (no shell) for goos and
 // kills it — including its whole process group on Unix — once timeout expires.
 func ExecArgsWithTimeoutForOS(ctx context.Context, goos string, timeout time.Duration, name string, args ...string) (string, string, error) {
+	return ExecArgsWithTimeoutForOSEnv(ctx, goos, timeout, nil, name, args...)
+}
+
+// ExecArgsWithTimeoutForOSEnv runs an explicit command (no shell) with extra
+// environment KEY=VALUE entries merged on top of os.Environ().
+func ExecArgsWithTimeoutForOSEnv(ctx context.Context, goos string, timeout time.Duration, env []string, name string, args ...string) (string, string, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -75,12 +81,34 @@ func ExecArgsWithTimeoutForOS(ctx context.Context, goos string, timeout time.Dur
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, name, args...)
+	if len(env) > 0 {
+		cmd.Env = mergeEnv(cmd.Environ(), env)
+	}
 	if goos != "windows" {
 		// Own process group so the timeout can kill descendants too.
 		setpgid(cmd)
 	}
 
 	return RunCommandWithTimeout(ctx, cmd)
+}
+
+func mergeEnv(base, overrides []string) []string {
+	out := make([]string, 0, len(base)+len(overrides))
+	overrideKeys := make(map[string]struct{}, len(overrides))
+	for _, kv := range overrides {
+		if k, _, ok := strings.Cut(kv, "="); ok {
+			overrideKeys[k] = struct{}{}
+		}
+	}
+	for _, kv := range base {
+		if k, _, ok := strings.Cut(kv, "="); ok {
+			if _, drop := overrideKeys[k]; drop {
+				continue
+			}
+		}
+		out = append(out, kv)
+	}
+	return append(out, overrides...)
 }
 
 // RunCommandWithTimeout runs a started command under ctx, killing the whole

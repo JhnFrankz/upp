@@ -183,6 +183,15 @@ func TestResolveOwner(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			goos := tt.os
+			if goos == "macos" {
+				goos = "darwin"
+			}
+			setExecFakes(t, execFakes{
+				goos:         goos,
+				goBinaryPath: "/usr/local/go/bin/go",
+				lookPath:     map[string]bool{"apt": true, "brew": true, "winget": true},
+			})
 			owner := ResolveOwner(tt.tool, tt.os)
 			if tt.wantNil {
 				if owner != nil {
@@ -248,6 +257,11 @@ func TestResolveOwnerViaRuntimeGOOSToPlatform(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			setExecFakes(t, execFakes{
+				goos:         tt.goos,
+				goBinaryPath: "/usr/local/go/bin/go",
+				lookPath:     map[string]bool{"brew": tt.goos == "darwin"},
+			})
 			key, _ := platform.NormalizeOS(tt.goos)
 			owner := ResolveOwner(tt.tool, key)
 			if tt.wantID == "" {
@@ -290,7 +304,11 @@ func TestKindManagerConsistency(t *testing.T) {
 // on each platform by scanning owner declarations (spec Manager Owned-Tool
 // Cardinality), not a hardcoded per-platform set.
 func TestManagerOwnedToolCardinality(t *testing.T) {
-	setExecFakes(t, execFakes{lookPath: map[string]bool{"apt": true}})
+	setExecFakes(t, execFakes{
+		goos:         "linux",
+		goBinaryPath: "/usr/local/go/bin/go",
+		lookPath:     map[string]bool{"apt": true, "brew": true, "winget": true},
+	})
 	tests := []struct {
 		name      string
 		manager   string

@@ -13,9 +13,11 @@ type BrewAdapter struct{}
 
 var brewOutdatedQuery coalescedQuery
 
+var brewEnvOverrides = []string{"HOMEBREW_NO_AUTO_UPDATE=1", "HOMEBREW_NO_ENV_HINTS=1"}
+
 func brewOutdatedOutput(ctx context.Context) (string, error) {
 	return brewOutdatedQuery.run(ctx, func(c context.Context) (string, error) {
-		return commandOutputErr(c, "brew", "outdated", "--json")
+		return commandOutputErrForEnv(c, brewEnvOverrides, "brew", "brew", "outdated", "--json")
 	})
 }
 
@@ -74,7 +76,10 @@ func (a *BrewAdapter) CheckPackage(ctx context.Context, pkg string) (adapters.Up
 	if err != nil {
 		return adapters.UpdateInfo{}, err
 	}
-	current, latest, found := parseBrewOutdatedPackageJSON(stdout, pkg)
+	current, latest, found, parseErr := parseBrewOutdatedPackageJSONErr(stdout, pkg)
+	if parseErr != nil {
+		return adapters.UpdateInfo{}, fmt.Errorf("brew outdated JSON parse failed: %w", parseErr)
+	}
 	return adapters.UpdateInfo{
 		CurrentVersion:  current,
 		LatestVersion:   latest,

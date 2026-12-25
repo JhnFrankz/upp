@@ -410,15 +410,26 @@ func TestResolvingOwner_Helpers(t *testing.T) {
 			t.Errorf("OwnedPackage(docker, windows) = %q, want Docker.Docker", pkg)
 		}
 
-		// go package names
+		// go package names: on Linux hosts where /usr/bin/go is unmanaged
+		// (neither apt/pacman nor /usr/local/go), goInfoUnmanaged intentionally
+		// clears Manager/ManagerPackage (F-22).
 		if pkg := OwnedPackage(goAdapter, "linux"); pkg != "" {
 			t.Errorf("OwnedPackage(go, linux) = %q, want empty string", pkg)
 		}
-		if pkg := OwnedPackage(goAdapter, "darwin"); pkg != "golang" {
-			t.Errorf("OwnedPackage(go, darwin) = %q, want golang", pkg)
-		}
-		if pkg := OwnedPackage(goAdapter, "windows"); pkg != "GoLang.Go" {
-			t.Errorf("OwnedPackage(go, windows) = %q, want GoLang.Go", pkg)
+		if goAdapter.Info().Manager != nil {
+			if pkg := OwnedPackage(goAdapter, "darwin"); pkg != "go" {
+				t.Errorf("OwnedPackage(go, darwin) = %q, want go", pkg)
+			}
+			if pkg := OwnedPackage(goAdapter, "windows"); pkg != "GoLang.Go" {
+				t.Errorf("OwnedPackage(go, windows) = %q, want GoLang.Go", pkg)
+			}
+		} else {
+			if pkg := OwnedPackage(goAdapter, "darwin"); pkg != "" {
+				t.Errorf("OwnedPackage(unmanaged go, darwin) = %q, want empty", pkg)
+			}
+			if pkg := OwnedPackage(goAdapter, "windows"); pkg != "" {
+				t.Errorf("OwnedPackage(unmanaged go, windows) = %q, want empty", pkg)
+			}
 		}
 
 		// nil adapter and standalone tool
