@@ -23,7 +23,7 @@ upp detects installed tools, checks for updates, and applies them safely with in
 | apt | Linux | `sudo apt install -y --only-upgrade apt` | Policy: Gated | Privileges: sudo |
 | brew | Linux, macOS | `brew update` | Policy: AlwaysUpdate | Privileges: None |
 | pacman | Linux | `sudo pacman -S --noconfirm pacman` | Policy: Gated | Privileges: sudo |
-| winget | Windows | `winget upgrade winget` | Policy: AlwaysUpdate | Privileges: None |
+| winget | Windows | `winget upgrade --id Microsoft.AppInstaller --exact --accept-source-agreements --accept-package-agreements --disable-interactivity` | Policy: AlwaysUpdate | Privileges: None |
 | scoop | Windows | `scoop update scoop` | Policy: AlwaysUpdate | Privileges: None |
 | nvm | Linux, macOS | `nvm install --lts --default` | Policy: Gated | Privileges: None |
 | npm | Linux, macOS, Windows | `npm update -g` | Policy: Gated | Privileges: None |
@@ -168,6 +168,7 @@ Root-only flag: `--version` prints the upp version and exits (only valid on `upp
 | `update` | `--dry-run` | `-n` | Preview updates without applying |
 | `uninstall` | `--dry-run` | `-n` | List what `upp uninstall` would remove without deleting anything |
 | `uninstall` | `--yes` | `-y` | Confirm uninstallation without interactive prompt (required in non-interactive / CI runs) |
+| `doctor` | `--no-network` | | Skip upstream HTTPS connectivity checks |
 
 ## Configuration
 

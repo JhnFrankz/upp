@@ -181,6 +181,10 @@ enabled = false
 
 [tools.opencode]
 enabled = false
+
+[custom.smoke-tool]
+command = "echo ok"
+trusted = true
 EOF
 export HOME="$SMOKE_HOME"
 export XDG_CONFIG_HOME="$SMOKE_HOME/.config"
@@ -229,7 +233,7 @@ TMPDIR_BARE=""
 # Test 4: list command
 echo ""
 echo "4. List command"
-run_test "upp list" "$BINARY" list
+run_test_with_output "upp list (shows smoke-tool)" "smoke-tool" "$BINARY" list
 
 # Test 5: read-only query surface (update --dry-run); check is pruned
 echo ""
@@ -258,28 +262,29 @@ TMPDIR_INIT=""
 # Test 7: Quiet flag and shorthand (-q) on the dry-run query surface
 echo ""
 echo "7. Quiet mode"
-run_test "upp update -n --quiet" "$BINARY" update -n --quiet
-run_test "upp update --dry-run -q" "$BINARY" update --dry-run -q
+run_test_with_output "upp update -n --quiet" "smoke-tool" "$BINARY" update -n --quiet
+run_test_with_output "upp update --dry-run -q" "smoke-tool" "$BINARY" update --dry-run -q
 
 # Test 8: Verbose flag and shorthand (-v) on the dry-run query surface
 echo ""
 echo "8. Verbose mode"
-run_test "upp update -n --verbose" "$BINARY" update -n --verbose
-run_test "upp update --dry-run -v" "$BINARY" update --dry-run -v
+run_test_with_output "upp update -n --verbose" "smoke-tool" "$BINARY" update -n --verbose
+run_test_with_output "upp update --dry-run -v" "smoke-tool" "$BINARY" update --dry-run -v
 
 # Test 9: Filter flags on the dry-run query surface
 echo ""
 echo "9. Filter flags"
-run_test "upp update -n --only npm" "$BINARY" update -n --only npm
-run_test "upp update -n --only brew" "$BINARY" update -n --only brew
-run_test "upp update -n --only pacman" "$BINARY" update -n --only pacman
-run_test "upp update -n --only uv" "$BINARY" update -n --only uv
+run_test_with_output "upp update -n --only smoke-tool" "smoke-tool" "$BINARY" update -n --only smoke-tool
+run_test_with_output "upp update -n --only npm (disabled warning)" "not found" "$BINARY" update -n --only npm
+run_test_with_output "upp update -n --only brew (disabled warning)" "not found" "$BINARY" update -n --only brew
+run_test_with_output "upp update -n --only pacman (disabled warning)" "not found" "$BINARY" update -n --only pacman
+run_test_with_output "upp update -n --only uv (disabled warning)" "not found" "$BINARY" update -n --only uv
 
 # Test 10: Dry-run flag and shorthand (-n)
 echo ""
 echo "10. Dry-run mode"
-run_test "upp update --dry-run" "$BINARY" update --dry-run
-run_test "upp update -n" "$BINARY" update -n
+run_test_with_output "upp update --dry-run" "smoke-tool" "$BINARY" update --dry-run
+run_test_with_output "upp update -n" "smoke-tool" "$BINARY" update -n
 
 # Test 11: Pruned commands rejected with exit 1
 echo ""
@@ -295,13 +300,13 @@ run_test_exit_code "upp update --update-group brew (removed, exit 1)" 1 "$BINARY
 run_test_exit_code "upp update --skip apt (removed, exit 1)" 1 "$BINARY" update --skip apt
 
 # Test 13: Doctor diagnostics and uninstall dry-run
-# Doctor runs read-only environment probes; with all official tools disabled
-# in SMOKE_HOME, it checks config, lock, and path health without invoking managers.
+# Doctor uses --no-network so smoke tests remain fully hermetic and make zero
+# outbound HTTPS requests.
 echo ""
 echo "13. Doctor diagnostics & uninstall dry-run"
 run_test_with_output "upp doctor --help" "diagnostics" "$BINARY" doctor --help
-run_test "upp doctor" "$BINARY" doctor
-run_test "upp doctor -q" "$BINARY" doctor -q
+run_test "upp doctor --no-network" "$BINARY" doctor --no-network
+run_test "upp doctor --no-network -q" "$BINARY" doctor --no-network -q
 run_test_with_output "upp uninstall --dry-run" "Dry run" "$BINARY" uninstall --dry-run
 
 # --- Summary ---

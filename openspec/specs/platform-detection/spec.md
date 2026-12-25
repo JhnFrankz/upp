@@ -23,7 +23,7 @@ The system MUST store detected platform as a structured value accessible by all 
 
 The system MUST maintain a catalog of official tools per platform. Each tool entry: id, display name, adapter type, platforms, and owning manager per platform. Manager entries (apt, brew, pacman, winget, scoop) mark themselves as managers; owned tools declare their per-platform manager.
 
-**Linux catalog**: apt, brew, pacman, nvm, npm, pnpm, bun, uv, gh(→apt), docker(→apt), go, opencode
+**Linux catalog**: apt, brew, pacman, nvm, npm, pnpm, bun, uv, gh(→apt/pacman), docker(→apt/pacman), go(manual for `/usr/local/go`, or →apt/pacman for `/usr/bin`/`/bin`), opencode
 **macOS catalog**: brew, nvm, npm, pnpm, bun, uv, gh(→brew), docker(→brew), go(→brew), opencode
 **Windows catalog**: winget, scoop, npm, pnpm, bun, uv, gh(→winget), docker(→winget), go(→winget), opencode
 
