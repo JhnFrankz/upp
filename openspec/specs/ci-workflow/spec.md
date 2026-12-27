@@ -46,7 +46,7 @@ Execution invariants:
 
 ### Requirement: Script and Workflow Static Checks
 
-The `lint` job MUST run `shellcheck -S warning` over `scripts/install.sh`, `scripts/smoke-test.sh`, and `scripts/publish-release.sh`, and MUST run actionlint pinned to `v1.7.7` over the workflow files. Any warning-level shellcheck finding or actionlint error MUST fail the `lint` job.
+The `lint` job MUST run `shellcheck -S warning` over `scripts/install.sh`, `scripts/smoke-test.sh`, and `scripts/publish-release.sh`, and MUST run actionlint pinned to `v1.7.12` over the workflow files. Any warning-level shellcheck finding or actionlint error MUST fail the `lint` job.
 
 | Scenario | GIVEN | WHEN | THEN |
 |----------|-------|------|------|

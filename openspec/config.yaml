@@ -4,7 +4,7 @@ context: |
   Project: upp — cross-platform dev environment updater (Go binary) that updates a dev
   environment (apt, brew, nvm/node, npm, pnpm, opencode, bun, gh, docker, go, winget,
   scoop) plus custom tools defined in TOML.
-  Stack: Go 1.22, cobra CLI (github.com/spf13/cobra), TOML config
+  Stack: Go 1.27, cobra CLI (github.com/spf13/cobra), TOML config
   (github.com/BurntSushi/toml). Entry point: cmd/upp/main.go.
   Architecture: compiled binary, package-per-layer layout under internal/:
   cli (cobra subcommands list/update/init/self-update), adapters (official
