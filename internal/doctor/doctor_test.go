@@ -1530,22 +1530,26 @@ func TestDoctor_ToolPaths_UninstalledNvmWarnsWithHint(t *testing.T) {
 }
 
 func TestDoctorPackage_NoOfficialAdaptersImport(t *testing.T) {
-	fset := token.NewFileSet()
-	pkgs, err := parser.ParseDir(fset, ".", func(fi os.FileInfo) bool {
-		return !strings.HasSuffix(fi.Name(), "_test.go")
-	}, parser.ImportsOnly)
+	entries, err := os.ReadDir(".")
 	if err != nil {
-		t.Fatalf("failed to parse doctor package directory: %v", err)
+		t.Fatalf("failed to read doctor package directory: %v", err)
 	}
 
+	fset := token.NewFileSet()
 	const forbidden = "github.com/JhnFrankz/upp/internal/adapters/official"
-	for _, pkg := range pkgs {
-		for filename, file := range pkg.Files {
-			for _, imp := range file.Imports {
-				path := strings.Trim(imp.Path.Value, `"`)
-				if strings.Contains(path, forbidden) {
-					t.Errorf("architectural boundary violation: %s imports %q", filename, path)
-				}
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(fset, name, nil, parser.ImportsOnly)
+		if err != nil {
+			t.Fatalf("failed to parse %s: %v", name, err)
+		}
+		for _, imp := range file.Imports {
+			path := strings.Trim(imp.Path.Value, `"`)
+			if strings.Contains(path, forbidden) {
+				t.Errorf("architectural boundary violation: %s imports %q", name, path)
 			}
 		}
 	}
