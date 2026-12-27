@@ -65,7 +65,7 @@ You can also pin a specific release using `$env:VERSION = "v0.8.0"` or customize
 
 ### Go Install
 
-If you have Go 1.22+ installed:
+If you have Go 1.27+ installed:
 
 ```bash
 go install github.com/JhnFrankz/upp/cmd/upp@latest
@@ -247,7 +247,7 @@ High-risk operations always require confirmation, regardless of trust. In `--ci`
 
 ### Prerequisites
 
-- Go 1.22+
+- Go 1.27+
 - Make (optional)
 
 ### Build
@@ -303,7 +303,7 @@ make smoke
 
 ### CI
 
-`.github/workflows/ci.yml` runs on every push/PR: vet, a gofmt format gate, unit and race tests, a build, and the smoke test, plus golangci-lint (v2.13.2) in a separate job. On version tags (`v*`) the release job (after `test`, `test-macos`, and `lint` pass) builds the assets and publishes the GitHub Release; a manual dispatch builds and uploads the assets as artifacts without publishing.
+`.github/workflows/ci.yml` runs on every push/PR: vet, a gofmt format gate, unit and race tests, a build, and the smoke test, plus golangci-lint (v2.16.0) in a separate job. On version tags (`v*`) the release job (after `test`, `test-macos`, and `lint` pass) builds the assets and publishes the GitHub Release; a manual dispatch builds and uploads the assets as artifacts without publishing.
 
 ### Release
 

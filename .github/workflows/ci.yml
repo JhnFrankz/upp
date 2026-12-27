@@ -41,12 +41,12 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
-          go-version: '1.24'
+          go-version: '1.27'
           cache: true
 
       - name: Format gate
@@ -79,12 +79,12 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
-          go-version: '1.24'
+          go-version: '1.27'
           cache: true
 
       - name: Test & Race
@@ -102,33 +102,33 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
-          go-version: '1.24'
+          go-version: '1.27'
           cache: true
 
       - name: golangci-lint
-        uses: golangci/golangci-lint-action@v9
+        uses: golangci/golangci-lint-action@v10
         with:
           # Pinned to the version used for the local lint run (golangci-lint v2
-          # migration 2026-08-18; bumped to v2.13.2 on 2026-09-11 to match the
-          # Homebrew-installed local binary); keep in sync when bumping.
+          # migration 2026-08-18; bumped to v2.16.0 on 2026-12-27 to match the
+          # latest release); keep in sync when bumping.
           # The action already runs `golangci-lint run`; args carry only
           # the package scope (a duplicated `run` word is parsed as a dir).
-          version: v2.13.2
+          version: v2.16.0
           args: ./...
 
       - name: Shellcheck
         run: shellcheck -S warning scripts/install.sh scripts/smoke-test.sh scripts/publish-release.sh
 
       - name: Cache actionlint
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/go/bin/actionlint
-          key: actionlint-v1.7.7-${{ runner.os }}
+          key: actionlint-v1.7.12-${{ runner.os }}
 
       - name: Actionlint
         # Pinned to the exact version used by the local `go run` gate so the
@@ -136,7 +136,7 @@ jobs:
         # and verify locally first.
         run: |
           if [ ! -x "$(go env GOPATH)/bin/actionlint" ]; then
-            go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+            go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
           fi
           "$(go env GOPATH)/bin/actionlint" .github/workflows/ci.yml
 
@@ -150,21 +150,21 @@ jobs:
       contents: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
-          go-version: '1.24'
+          go-version: '1.27'
           cache: true
 
       - name: Build release assets
         run: make -j"$(nproc)" release
 
       - name: Upload artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: upp-dist
           path: dist/**

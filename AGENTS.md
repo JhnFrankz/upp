@@ -10,7 +10,7 @@ This file is the source of repo conventions for AI code reviews (gga) and AI age
 ## Go
 
 - Format with `gofmt -s` (CI enforces a clean `gofmt -s -l`).
-- Lint with golangci-lint v2.13.2 (`.golangci.yml`); `go vet` is the Makefile fallback.
+- Lint with golangci-lint v2.16.0 (`.golangci.yml`); `go vet` is the Makefile fallback.
 - Keep dependencies in `go.mod` minimal.
 
 ## Testing (strict TDD)

@@ -120,14 +120,33 @@ func TestEngine_WithAdapters(t *testing.T) {
 	}
 }
 
-func TestEngine_HeadlessImportIsolation(t *testing.T) {
-	fset := token.NewFileSet()
-	pkgs, err := parser.ParseDir(fset, ".", func(fi os.FileInfo) bool {
-		return !strings.HasSuffix(fi.Name(), "_test.go")
-	}, parser.ImportsOnly)
+func parseNonTestGoFiles(t *testing.T) map[string][]string {
+	t.Helper()
+	entries, err := os.ReadDir(".")
 	if err != nil {
-		t.Fatalf("failed to parse directory: %v", err)
+		t.Fatalf("failed to read directory: %v", err)
 	}
+
+	fset := token.NewFileSet()
+	importsByFile := make(map[string][]string)
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(fset, name, nil, parser.ImportsOnly)
+		if err != nil {
+			t.Fatalf("failed to parse %s: %v", name, err)
+		}
+		for _, imp := range file.Imports {
+			importsByFile[name] = append(importsByFile[name], strings.Trim(imp.Path.Value, `"`))
+		}
+	}
+	return importsByFile
+}
+
+func TestEngine_HeadlessImportIsolation(t *testing.T) {
+	importsByFile := parseNonTestGoFiles(t)
 
 	disallowed := []string{
 		"github.com/JhnFrankz/upp/internal/output",
@@ -136,14 +155,11 @@ func TestEngine_HeadlessImportIsolation(t *testing.T) {
 		"github.com/JhnFrankz/upp/internal/adapters/official",
 	}
 
-	for _, pkg := range pkgs {
-		for filename, file := range pkg.Files {
-			for _, imp := range file.Imports {
-				path := strings.Trim(imp.Path.Value, `"`)
-				for _, d := range disallowed {
-					if strings.Contains(path, d) {
-						t.Errorf("file %s imports forbidden package %q", filename, path)
-					}
+	for filename, imports := range importsByFile {
+		for _, path := range imports {
+			for _, d := range disallowed {
+				if strings.Contains(path, d) {
+					t.Errorf("file %s imports forbidden package %q", filename, path)
 				}
 			}
 		}
@@ -151,22 +167,13 @@ func TestEngine_HeadlessImportIsolation(t *testing.T) {
 }
 
 func TestEnginePackage_NoOfficialAdaptersImport(t *testing.T) {
-	fset := token.NewFileSet()
-	pkgs, err := parser.ParseDir(fset, ".", func(fi os.FileInfo) bool {
-		return !strings.HasSuffix(fi.Name(), "_test.go")
-	}, parser.ImportsOnly)
-	if err != nil {
-		t.Fatalf("failed to parse engine package directory: %v", err)
-	}
+	importsByFile := parseNonTestGoFiles(t)
 
 	const forbidden = "github.com/JhnFrankz/upp/internal/adapters/official"
-	for _, pkg := range pkgs {
-		for filename, file := range pkg.Files {
-			for _, imp := range file.Imports {
-				path := strings.Trim(imp.Path.Value, `"`)
-				if strings.Contains(path, forbidden) {
-					t.Errorf("architectural boundary violation: %s imports %q", filename, path)
-				}
+	for filename, imports := range importsByFile {
+		for _, path := range imports {
+			if strings.Contains(path, forbidden) {
+				t.Errorf("architectural boundary violation: %s imports %q", filename, path)
 			}
 		}
 	}
