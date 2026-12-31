@@ -242,7 +242,7 @@ The brew manager row MUST render as current in interactive TTY `upp update` pre-
 | bun pending in selector | TTY, board settled, bun current (`UpdateAvailable=false`) | CheckboxSelector renders | bun listed in the pending selector |
 | brew dry-run current | brew enabled, `--dry-run` | `upp update -n` | brew row reports planned `brew update` action (PolicyAlwaysUpdate) |
 | apt dry-run planned | apt candidate > installed | `upp update -n` | apt row shows planned `sudo apt install -y --only-upgrade apt` action |
-| winget dry-run planned | winget upgrade lists winget itself | `upp update -n` | winget row shows planned `winget upgrade winget` action |
+| winget dry-run planned | winget upgrade lists winget itself | `upp update -n` | winget row shows planned `winget upgrade --id Microsoft.AppInstaller --exact --accept-source-agreements --accept-package-agreements --disable-interactivity` action |
 | brew list version | brew installed, Homebrew 4.x | `upp list` | brew row shows its own version (e.g. 4.x.y) |
 
 (Previously: manager rows were unspecified — brew conflated self + managed-package state, so no explicit current-only rendering contract existed for manager rows.)

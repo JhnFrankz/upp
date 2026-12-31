@@ -155,7 +155,7 @@ Self-update integrity MUST fail closed: the replacement archive's sha256 MUST ma
 | Go manual path guardrail | Linux, manual Go install outside `/usr/local/go` | `go.update()` | Refused with error; system untouched |
 | Go manual checksum mismatch | Linux, unmanaged Go archive sha256 mismatch | `go.update()` | Abort, archive deleted, `/usr/local/go` untouched |
 | Go manual swap with rollback | Linux, unmanaged Go swap fails | `go.update()` | Rolled back to `/usr/local/go.bak`, exit with error |
-| Go manual structured swap | Linux, unmanaged Go | `go.update()` | Executes structured `sudo mv` commands without shell pipelines |
+| Go manual structured swap | Linux, unmanaged Go | `go.update()` | Executes a single batched `sudo sh -c <goLinuxSwapScript> _ <stagedDir> <localStage> <hasTarget>` with positional args (no shell interpolation or download-to-shell pipelines) |
 | Pacman never runs whole system upgrade | Platform Linux | `pacman.update()` | MUST NOT invoke `pacman -Syu` |
 | Pacman check never syncs DB | Platform Linux | `pacman.check()` | Reads local sync DB; MUST NOT invoke `pacman -Sy` |
 | Linux docker delegates | Platform Linux, docker owned by apt | `docker.update()` | The owning manager (apt) updates docker; no hardcoded `apt upgrade docker-ce` |

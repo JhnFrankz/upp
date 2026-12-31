@@ -14,7 +14,7 @@ CI MUST declare a concurrency group `ci-${{ startsWith(github.ref, 'refs/tags/')
 |----------|-------|------|------|
 | Superseded branch run | In-progress run on `refs/heads/feature-x` | Newer push to same ref | In-progress run cancelled, newer run proceeds |
 | Tag run never cancelled | In-progress run for `v0.2.0` tag | Another run starts | No cancellation; tag run completes |
-| Dispatch | Manual `workflow_dispatch` run | Run starts | Shares the main group (benign, accepted) |
+| Dispatch | Manual `workflow_dispatch` run | Run starts | Uses event-scoped group `ci-workflow_dispatch-refs/heads/main` (does not cancel or get cancelled by push/PR runs; tag dispatches serialize with tag pushes via `ci-refs/tags/<tag>`) |
 
 ### Requirement: Job Timeout Bounds
 
