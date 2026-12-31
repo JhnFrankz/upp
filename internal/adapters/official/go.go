@@ -59,7 +59,7 @@ func (a *GoAdapter) Check(ctx context.Context) (adapters.UpdateInfo, error) {
 	latest := current
 	updateAvailable := false
 
-	if runtimeGOOSFn() == "linux" && !isStandardGoPath(goBinaryPathFn()) {
+	if !canManualUpdateGo(runtimeGOOSFn(), goBinaryPathFn()) {
 		return adapters.UpdateInfo{
 			CurrentVersion:  current,
 			LatestVersion:   current,
@@ -124,6 +124,12 @@ func isStandardGoPath(bin string) bool {
 		return true
 	}
 	return false
+}
+
+// canManualUpdateGo reports whether GoAdapter.Update can perform a manual
+// tarball update for goos and bin (single source of truth shared with Check).
+func canManualUpdateGo(goos, bin string) bool {
+	return goos == "linux" && isStandardGoPath(bin)
 }
 
 func (a *GoAdapter) Update(ctx context.Context, dryRun bool) (adapters.Result, error) {

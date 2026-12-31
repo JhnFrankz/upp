@@ -1669,7 +1669,7 @@ func TestUpdatePackage_AuthenticVersionProgression(t *testing.T) {
 		})
 		origRunCmdArgs := runCmdArgsFn
 		runCmdArgsFn = func(ctx context.Context, name string, args ...string) (string, string, error) {
-			if name == "winget" && len(args) == 1 && args[0] == "upgrade" {
+			if name == "winget" && len(args) >= 1 && args[0] == "upgrade" {
 				upgradeScanCalls++
 				return "", "", errors.New("UpdatePackage must not run winget upgrade scan")
 			}

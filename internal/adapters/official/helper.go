@@ -60,6 +60,9 @@ var (
 		if prepErr != nil {
 			return "", "", prepErr
 		}
+		if adapters.NeedsInteractiveSudoTTY(ctx, goos, name) {
+			return adapters.ExecArgsInteractiveTTYForOS(ctx, goos, adapters.UpdateTimeout, name, args...)
+		}
 		return adapters.ExecArgsWithTimeoutForOS(ctx, goos, adapters.UpdateTimeout, name, args...)
 	}
 	lookPathFn = func(name string) bool {

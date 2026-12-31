@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -69,6 +70,27 @@ func ExecShellWithTimeoutForOS(ctx context.Context, goos, command string, timeou
 // kills it — including its whole process group on Unix — once timeout expires.
 func ExecArgsWithTimeoutForOS(ctx context.Context, goos string, timeout time.Duration, name string, args ...string) (string, string, error) {
 	return ExecArgsWithTimeoutForOSEnv(ctx, goos, timeout, nil, name, args...)
+}
+
+// ExecArgsInteractiveTTYForOS runs an explicit command (no shell) in the
+// foreground process group with os.Stdin attached, serialized via sudoAuthMu.
+// Used when sudo must prompt on /dev/tty (e.g. timestamp_timeout=0 hosts) so
+// POSIX job control never stops the child with SIGTTOU/SIGTTIN.
+func ExecArgsInteractiveTTYForOS(ctx context.Context, goos string, timeout time.Duration, name string, args ...string) (string, string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	sudoAuthMu.Lock()
+	defer sudoAuthMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return "", "", err
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Stdin = os.Stdin
+	return RunCommandWithTimeout(ctx, cmd)
 }
 
 // ExecArgsWithTimeoutForOSEnv runs an explicit command (no shell) with extra

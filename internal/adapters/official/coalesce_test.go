@@ -24,7 +24,7 @@ func TestWingetAndScoopCoalesceConcurrentQueries(t *testing.T) {
 			if name == "winget" && len(args) == 1 && args[0] == "--version" {
 				return "v1.8.2301", "", nil
 			}
-			if name == "winget" && len(args) == 1 && args[0] == "upgrade" {
+			if name == "winget" && len(args) == 3 && args[0] == "upgrade" && args[1] == "--accept-source-agreements" && args[2] == "--disable-interactivity" {
 				upgradeCalls.Add(1)
 				return "winget  Microsoft.AppInstaller  v1.8.2301  v1.8.2311  winget\ngh  GitHub.cli  2.45.0  2.46.0  winget\nDocker Desktop  Docker.DockerDesktop  4.28.0  4.29.0  winget\nGoLang.Go  GoLang.Go  1.22.0  1.22.1  winget\n", "", nil
 			}
