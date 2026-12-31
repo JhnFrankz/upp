@@ -107,6 +107,17 @@ func (e *Engine) Plan(outcomes []CheckOutcome, filter Filter) (UpdatePlan, error
 	matcher := newOnlyMatcher(filter.Only)
 	idx := buildAdapterIndex(e.allAdapters())
 	canonOS := normalizeOSName(e.osName)
+	skippedOwners := make(map[string]bool)
+	for _, oc := range outcomes {
+		if oc.Status == StatusSkipped {
+			if oc.ToolID != "" {
+				skippedOwners[strings.ToLower(oc.ToolID)] = true
+			}
+			if oc.ToolName != "" {
+				skippedOwners[strings.ToLower(oc.ToolName)] = true
+			}
+		}
+	}
 
 	for _, oc := range outcomes {
 		if !matcher.matches(oc.ToolName, oc.ToolID) {
@@ -132,7 +143,7 @@ func (e *Engine) Plan(outcomes []CheckOutcome, filter Filter) (UpdatePlan, error
 					}
 				}
 			}
-			if planned, eligible := buildPlannedUpdate(oc, filter, idx, e.osName, canonOS); eligible {
+			if planned, eligible := buildPlannedUpdate(oc, filter, idx, e.osName, canonOS, skippedOwners); eligible {
 				plan.Updates = append(plan.Updates, planned)
 			} else {
 				plan.Current = append(plan.Current, oc)
@@ -145,7 +156,7 @@ func (e *Engine) Plan(outcomes []CheckOutcome, filter Filter) (UpdatePlan, error
 	return plan, nil
 }
 
-func buildPlannedUpdate(oc CheckOutcome, filter Filter, idx adapterIndex, osName, canonOS string) (PlannedUpdate, bool) {
+func buildPlannedUpdate(oc CheckOutcome, filter Filter, idx adapterIndex, osName, canonOS string, skippedOwners map[string]bool) (PlannedUpdate, bool) {
 	a := idx.find(oc.ToolID, oc.ToolName)
 	var info adapters.ToolInfo
 	if a != nil {
@@ -153,6 +164,12 @@ func buildPlannedUpdate(oc CheckOutcome, filter Filter, idx adapterIndex, osName
 	}
 
 	owner := resolvingOwnerIndex(a, info, osName, canonOS, idx)
+	if owner != nil && skippedOwners[strings.ToLower(owner.Name())] {
+		// Manager is enabled in config but absent on PATH (StatusSkipped):
+		// do not inherit its PolicyAlwaysUpdate or schedule an UpdatePackage
+		// call that would fail with ErrNotInstalled.
+		return PlannedUpdate{}, false
+	}
 	policy := adapters.PolicyGated
 	if a != nil {
 		policy = info.UpdatePolicy

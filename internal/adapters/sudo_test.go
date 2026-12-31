@@ -161,4 +161,31 @@ func TestPrepareSudoArgsForOSCtx_TimestampTimeoutZero(t *testing.T) {
 	if !slices.Equal(gotCI, []string{"-n", "apt", "update"}) {
 		t.Errorf("non-interactive/CI with timestamp_timeout=0: got %v, want [-n apt update]", gotCI)
 	}
+	if !NeedsInteractiveSudoTTY(context.Background(), "linux", "sudo") {
+		t.Errorf("NeedsInteractiveSudoTTY(interactive TTY, timestamp_timeout=0) = false, want true")
+	}
+	if NeedsInteractiveSudoTTY(WithNonInteractive(context.Background()), "linux", "sudo") {
+		t.Errorf("NeedsInteractiveSudoTTY(non-interactive/CI) = true, want false")
+	}
+	if NeedsInteractiveSudoTTY(context.Background(), "windows", "sudo") {
+		t.Errorf("NeedsInteractiveSudoTTY(windows) = true, want false")
+	}
+	if NeedsInteractiveSudoTTY(context.Background(), "linux", "apt") {
+		t.Errorf("NeedsInteractiveSudoTTY(non-sudo) = true, want false")
+	}
+
+	// ExecArgsInteractiveTTYForOS must execute cleanly in the foreground pgrp
+	// and honor already-canceled contexts without spawning.
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, _, err := ExecArgsInteractiveTTYForOS(canceled, "linux", 0, "go", "version"); !errors.Is(err, context.Canceled) {
+		t.Errorf("ExecArgsInteractiveTTYForOS(canceled) err = %v, want context.Canceled", err)
+	}
+	stdout, _, err := ExecArgsInteractiveTTYForOS(context.Background(), "linux", 5_000_000_000, "go", "version")
+	if err != nil {
+		t.Fatalf("ExecArgsInteractiveTTYForOS(go version) error = %v", err)
+	}
+	if stdout == "" {
+		t.Errorf("ExecArgsInteractiveTTYForOS(go version) returned empty stdout")
+	}
 }

@@ -27,9 +27,26 @@ type WingetAdapter struct{}
 
 var wingetUpgradeQuery coalescedQuery
 
+// wingetReadOnlyArgs appends the mandatory non-interactive source-agreement
+// flags to read-only winget queries so fresh/CI Windows hosts never hang or
+// fail with APPINSTALLER_CLI_ERROR_SOURCE_AGREEMENTS_NOT_ACCEPTED (0x8A150042).
+func wingetReadOnlyArgs(args ...string) []string {
+	out := make([]string, 0, len(args)+2)
+	out = append(out, args...)
+	return append(out, "--accept-source-agreements", "--disable-interactivity")
+}
+
+// wingetUpgradeArgs appends the mandatory non-interactive source and package
+// agreement flags to mutating winget upgrade commands.
+func wingetUpgradeArgs(args ...string) []string {
+	out := make([]string, 0, len(args)+3)
+	out = append(out, args...)
+	return append(out, "--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity")
+}
+
 func wingetUpgradeOutput(ctx context.Context) (string, error) {
 	return wingetUpgradeQuery.run(ctx, func(c context.Context) (string, error) {
-		return commandOutputErr(c, "winget", "upgrade")
+		return commandOutputErr(c, "winget", wingetReadOnlyArgs("upgrade")...)
 	})
 }
 
@@ -128,7 +145,7 @@ func (a *WingetAdapter) CheckPackage(ctx context.Context, pkg string) (adapters.
 }
 
 func (a *WingetAdapter) installedVersion(ctx context.Context, pkg string) string {
-	return parseWingetPackageListOutput(commandOutput(ctx, "winget", "list", "--id", pkg, "--exact", "--accept-source-agreements", "--disable-interactivity"), pkg)
+	return parseWingetPackageListOutput(commandOutput(ctx, "winget", wingetReadOnlyArgs("list", "--id", pkg, "--exact")...), pkg)
 }
 
 // UpdatePackage runs the per-package update command for an owned tool under
@@ -153,7 +170,7 @@ func (a *WingetAdapter) UpdatePackage(ctx context.Context, pkg string) (adapters
 		label:    "winget upgrade",
 		before:   before,
 		cmd:      "winget",
-		args:     []string{"upgrade", "--id", pkg, "--exact", "--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity"},
+		args:     wingetUpgradeArgs("upgrade", "--id", pkg, "--exact"),
 		onDone:   wingetUpgradeQuery.invalidate,
 		allowErr: isWingetNoUpdateErr,
 		afterFn:  func() string { return a.installedVersion(ctx, pkg) },
@@ -185,7 +202,7 @@ func (a *WingetAdapter) Update(ctx context.Context, dryRun bool) (adapters.Resul
 		label:    "winget upgrade",
 		before:   before,
 		cmd:      "winget",
-		args:     []string{"upgrade", "--id", "Microsoft.AppInstaller", "--exact", "--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity"},
+		args:     wingetUpgradeArgs("upgrade", "--id", "Microsoft.AppInstaller", "--exact"),
 		onDone:   wingetUpgradeQuery.invalidate,
 		allowErr: isWingetNoUpdateErr,
 		afterFn: func() string {

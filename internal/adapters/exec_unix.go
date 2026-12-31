@@ -23,7 +23,7 @@ func setpgid(cmd *exec.Cmd) {
 // terminates the direct child (and, for CommandContext, the process tree via
 // job objects) — see the windows stub.
 func killProcessGroup(cmd *exec.Cmd) {
-	if cmd.Process != nil {
+	if cmd.Process != nil && cmd.SysProcAttr != nil && cmd.SysProcAttr.Setpgid {
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
 }

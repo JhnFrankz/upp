@@ -623,7 +623,7 @@ func TestCheck(t *testing.T) {
 			fakes: execFakes{
 				lookPath: map[string]bool{"gh": true, "winget": true},
 				cmdArgs: map[string]fakeResult{
-					"winget upgrade": {stdout: "Name  Id  Version  Available  Source\n------\ngithub-cli  GitHub.cli  2.45.0  2.46.0  winget\n"},
+					"winget upgrade --accept-source-agreements --disable-interactivity": {stdout: "Name  Id  Version  Available  Source\n------\ngithub-cli  GitHub.cli  2.45.0  2.46.0  winget\n"},
 				},
 			},
 			want: adapters.UpdateInfo{CurrentVersion: "2.45.0", LatestVersion: "2.46.0", UpdateAvailable: true},
@@ -695,7 +695,7 @@ func TestCheck(t *testing.T) {
 			fakes: execFakes{
 				lookPath: map[string]bool{"docker": true, "winget": true},
 				cmdArgs: map[string]fakeResult{
-					"winget upgrade": {stdout: "Name  Id  Version  Available  Source\n------\nDocker  Docker.DockerDesktop  26.1.4  26.2.0  winget\n"},
+					"winget upgrade --accept-source-agreements --disable-interactivity": {stdout: "Name  Id  Version  Available  Source\n------\nDocker  Docker.DockerDesktop  26.1.4  26.2.0  winget\n"},
 				},
 			},
 			want: adapters.UpdateInfo{CurrentVersion: "26.1.4", LatestVersion: "26.2.0", UpdateAvailable: true},
@@ -802,7 +802,7 @@ func TestCheck(t *testing.T) {
 			fakes: execFakes{
 				lookPath: map[string]bool{"go": true, "winget": true},
 				cmdArgs: map[string]fakeResult{
-					"winget upgrade": {stdout: "Name  Id  Version  Available  Source\n------\nGo  GoLang.Go  1.21.0  1.22.0  winget\n"},
+					"winget upgrade --accept-source-agreements --disable-interactivity": {stdout: "Name  Id  Version  Available  Source\n------\nGo  GoLang.Go  1.21.0  1.22.0  winget\n"},
 				},
 			},
 			want: adapters.UpdateInfo{CurrentVersion: "1.21.0", LatestVersion: "1.22.0", UpdateAvailable: true},
@@ -877,7 +877,7 @@ func TestCheck(t *testing.T) {
 				lookPath: map[string]bool{"winget": true},
 				cmdArgs: map[string]fakeResult{
 					"winget --version": {stdout: "v1.8.2301"},
-					"winget upgrade":   {stdout: "winget  Microsoft.AppInstaller  v1.8.2301  v1.8.2311  winget\n"},
+					"winget upgrade --accept-source-agreements --disable-interactivity": {stdout: "winget  Microsoft.AppInstaller  v1.8.2301  v1.8.2311  winget\n"},
 				},
 				shell: map[string]fakeResult{wingetUpdateCmd: failIfRun},
 			},
@@ -890,7 +890,7 @@ func TestCheck(t *testing.T) {
 				lookPath: map[string]bool{"winget": true},
 				cmdArgs: map[string]fakeResult{
 					"winget --version": {stdout: "v1.4.0"},
-					"winget upgrade":   {stdout: ""},
+					"winget upgrade --accept-source-agreements --disable-interactivity": {stdout: ""},
 				},
 				shell: map[string]fakeResult{wingetUpdateCmd: failIfRun},
 			},
@@ -903,7 +903,7 @@ func TestCheck(t *testing.T) {
 				lookPath: map[string]bool{"winget": true},
 				cmdArgs: map[string]fakeResult{
 					"winget --version": {stdout: "v1.8.2301"},
-					"winget upgrade":   {err: context.DeadlineExceeded},
+					"winget upgrade --accept-source-agreements --disable-interactivity": {err: context.DeadlineExceeded},
 				},
 				shell: map[string]fakeResult{wingetUpdateCmd: failIfRun},
 			},
@@ -1502,7 +1502,7 @@ func TestCheckPackage(t *testing.T) {
 			fakes: execFakes{
 				lookPath: map[string]bool{"winget": true},
 				cmdArgs: map[string]fakeResult{
-					"winget upgrade": {stdout: "Name  Id  Version  Available  Source\n------\ngithub-cli  gh  2.45.0  2.46.0  winget\n"},
+					"winget upgrade --accept-source-agreements --disable-interactivity": {stdout: "Name  Id  Version  Available  Source\n------\ngithub-cli  gh  2.45.0  2.46.0  winget\n"},
 				},
 			},
 			want: adapters.UpdateInfo{CurrentVersion: "2.45.0", LatestVersion: "2.46.0", UpdateAvailable: true},
@@ -1514,7 +1514,7 @@ func TestCheckPackage(t *testing.T) {
 			fakes: execFakes{
 				lookPath: map[string]bool{"winget": true},
 				cmdArgs: map[string]fakeResult{
-					"winget upgrade": {stdout: "Name  Id  Version  Available  Source\n------\nfoo  Baz.Corp.App  1.0.0  2.0.0  winget\n"},
+					"winget upgrade --accept-source-agreements --disable-interactivity": {stdout: "Name  Id  Version  Available  Source\n------\nfoo  Baz.Corp.App  1.0.0  2.0.0  winget\n"},
 				},
 			},
 			want: adapters.UpdateInfo{CurrentVersion: "", LatestVersion: "", UpdateAvailable: false},
@@ -1526,7 +1526,7 @@ func TestCheckPackage(t *testing.T) {
 			fakes: execFakes{
 				lookPath: map[string]bool{"winget": true},
 				cmdArgs: map[string]fakeResult{
-					"winget upgrade": {stdout: ""},
+					"winget upgrade --accept-source-agreements --disable-interactivity": {stdout: ""},
 				},
 			},
 			want: adapters.UpdateInfo{CurrentVersion: "", LatestVersion: "", UpdateAvailable: false},
@@ -1655,7 +1655,7 @@ func TestWingetCheckPackageRunsReadOnlyListing(t *testing.T) {
 		t.Fatalf("CheckPackage() unexpected error: %v", err)
 	}
 
-	wantArgv := []string{"winget", "upgrade"}
+	wantArgv := []string{"winget", "upgrade", "--accept-source-agreements", "--disable-interactivity"}
 	if len(captured) != 1 {
 		t.Fatalf("CheckPackage() executed %d commands, want exactly 1: %v", len(captured), captured)
 	}
@@ -1663,8 +1663,10 @@ func TestWingetCheckPackageRunsReadOnlyListing(t *testing.T) {
 		t.Errorf("CheckPackage() argv = %v, want exactly %v (read-only listing, NO package argument)", captured[0], wantArgv)
 	}
 	for _, argv := range captured {
-		if len(argv) >= 3 && argv[0] == "winget" && argv[1] == "upgrade" {
-			t.Errorf("CheckPackage() executed mutating upgrade argv %v; the check path must never mutate", argv)
+		for _, a := range argv[2:] {
+			if a == pkg || a == "--id" {
+				t.Errorf("CheckPackage() executed mutating upgrade argv %v; the check path must never target a package", argv)
+			}
 		}
 	}
 

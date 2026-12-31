@@ -15,7 +15,7 @@ func TestWingetCheck_NormalizedAndParsedCurrent(t *testing.T) {
 			lookPath: map[string]bool{"winget": true},
 			cmdArgs: map[string]fakeResult{
 				"winget --version": {stdout: "v1.8.2311"},
-				"winget upgrade":   {stdout: "winget  Microsoft.AppInstaller  1.8.2311  1.8.2311  winget\n"},
+				"winget upgrade --accept-source-agreements --disable-interactivity": {stdout: "winget  Microsoft.AppInstaller  1.8.2311  1.8.2311  winget\n"},
 			},
 		})
 		info, err := (&WingetAdapter{}).Check(context.Background())
@@ -32,7 +32,7 @@ func TestWingetCheck_NormalizedAndParsedCurrent(t *testing.T) {
 			lookPath: map[string]bool{"winget": true},
 			cmdArgs: map[string]fakeResult{
 				"winget --version": {err: errors.New("boom")},
-				"winget upgrade":   {stdout: "winget  Microsoft.AppInstaller  1.8.2301  1.8.2311  winget\n"},
+				"winget upgrade --accept-source-agreements --disable-interactivity": {stdout: "winget  Microsoft.AppInstaller  1.8.2301  1.8.2311  winget\n"},
 			},
 		})
 		info, err := (&WingetAdapter{}).Check(context.Background())
@@ -131,5 +131,40 @@ func TestAptCheckPackage_DpkgCompareVersions(t *testing.T) {
 	}
 	if info.UpdateAvailable {
 		t.Errorf("UpdateAvailable = true, want false when installed 2.50.0 > candidate 2.45.0")
+	}
+}
+
+func TestGoCheck_UnmanagedNonLinuxDoesNotScheduleUnsupportedUpdate(t *testing.T) {
+	for _, goos := range []string{"darwin", "windows"} {
+		t.Run(goos, func(t *testing.T) {
+			goDevCalled := false
+			setExecFakes(t, execFakes{
+				goos:     goos,
+				lookPath: map[string]bool{"go": true, "brew": false, "winget": false},
+				cmdArgs: map[string]fakeResult{
+					"go version": {stdout: "go version go1.22.0 " + goos + "/amd64"},
+				},
+			})
+			origGoDev := goDevVersionFn
+			goDevVersionFn = func(context.Context) (string, error) {
+				goDevCalled = true
+				return "go1.27.5\ntime 2026-12-27T00:00:00Z", nil
+			}
+			t.Cleanup(func() { goDevVersionFn = origGoDev })
+
+			info, err := (&GoAdapter{}).Check(context.Background())
+			if err != nil {
+				t.Fatalf("Check() unexpected error: %v", err)
+			}
+			if info.UpdateAvailable {
+				t.Errorf("Check() on unmanaged %s: UpdateAvailable = true, want false (info=%+v)", goos, info)
+			}
+			if info.CurrentVersion != "1.22.0" || info.LatestVersion != "1.22.0" {
+				t.Errorf("Check() on unmanaged %s: got %+v, want Current=Latest=1.22.0", goos, info)
+			}
+			if goDevCalled {
+				t.Errorf("goDevVersionFn was called on unmanaged %s; should skip unsupported manual check", goos)
+			}
+		})
 	}
 }

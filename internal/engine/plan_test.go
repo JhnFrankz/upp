@@ -1467,3 +1467,51 @@ func TestBuildAdapterIndex_NonManagerCannotShadowManager(t *testing.T) {
 		t.Fatalf("resolvingOwnerIndex returned non-manager %v, want nil", owner)
 	}
 }
+
+func TestPlan_DoesNotScheduleOwnedToolWhenAlwaysUpdateManagerIsSkipped(t *testing.T) {
+	brew := official.AdapterByName("brew")
+	gh := official.AdapterByName("gh")
+	customBrew, err := adapters.NewCustomAdapterWithPackage("my-brew-tool", "my-brew-tool update", "", "my-brew-tool", true, brew)
+	if err != nil {
+		t.Fatalf("failed to create custom adapter: %v", err)
+	}
+
+	eng := New(&config.Config{}, platform.OSMacOS, WithAdapters([]adapters.Adapter{brew, gh, customBrew}))
+	outcomes := []CheckOutcome{
+		{
+			ToolID:   "brew",
+			ToolName: "Homebrew",
+			Status:   StatusSkipped, // enabled in config, absent on PATH
+		},
+		{
+			ToolID:          "gh",
+			ToolName:        "GitHub CLI",
+			Status:          StatusCurrent,
+			CurrentVersion:  "2.45.0",
+			LatestVersion:   "2.45.0",
+			UpdateAvailable: false,
+		},
+		{
+			ToolID:          "my-brew-tool",
+			ToolName:        "my-brew-tool",
+			Status:          StatusCurrent,
+			CurrentVersion:  "1.0.0",
+			LatestVersion:   "1.0.0",
+			UpdateAvailable: false,
+		},
+	}
+
+	plan, err := eng.Plan(outcomes, Filter{})
+	if err != nil {
+		t.Fatalf("Plan error: %v", err)
+	}
+	if len(plan.Updates) != 0 {
+		t.Errorf("plan.Updates = %+v, want 0 when owning PolicyAlwaysUpdate manager is StatusSkipped", plan.Updates)
+	}
+	if len(plan.Current) != 2 {
+		t.Errorf("len(plan.Current) = %d, want 2 (gh + my-brew-tool)", len(plan.Current))
+	}
+	if len(plan.Skipped) != 1 || plan.Skipped[0].ToolID != "brew" {
+		t.Errorf("plan.Skipped = %+v, want [brew]", plan.Skipped)
+	}
+}

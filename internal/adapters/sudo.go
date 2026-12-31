@@ -168,11 +168,19 @@ func PrepareSudoArgsForOS(goos, name string, args []string) []string {
 	return slices.Clip(out)
 }
 
+// NeedsInteractiveSudoTTY reports whether a sudo invocation on goos must run
+// in the foreground TTY process group (omitting -n and Setpgid) because
+// timestamp_timeout=0 was detected after `sudo -v` on an interactive TTY.
+// Non-interactive (--ci / non-TTY) contexts always return false (fail closed).
+func NeedsInteractiveSudoTTY(ctx context.Context, goos, name string) bool {
+	return goos != "windows" && name == "sudo" && !IsNonInteractive(ctx) && stdinIsTerminalFn() && sudoNoCacheTTY.Load()
+}
+
 // PrepareSudoArgsForOSCtx mirrors PrepareSudoArgsForOS, omitting "-n" only on
 // interactive TTY hosts where timestamp_timeout=0 was detected after `sudo -v`.
 // Non-interactive (--ci / non-TTY) contexts always keep "-n" (fail closed).
 func PrepareSudoArgsForOSCtx(ctx context.Context, goos, name string, args []string) []string {
-	if goos != "windows" && name == "sudo" && !IsNonInteractive(ctx) && stdinIsTerminalFn() && sudoNoCacheTTY.Load() {
+	if NeedsInteractiveSudoTTY(ctx, goos, name) {
 		return args
 	}
 	return PrepareSudoArgsForOS(goos, name, args)

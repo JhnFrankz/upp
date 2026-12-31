@@ -2007,7 +2007,7 @@ func TestRunUpdate_GroupGatedBlocksAndRuns(t *testing.T) {
 	})
 
 	t.Run("always-update group runs regardless of check", func(t *testing.T) {
-		brew := &fakeUpdateAdapter{name: "brew", kind: adapters.KindManager, policy: adapters.PolicyAlwaysUpdate, trust: security.TrustOfficial, noDetect: true, packageUpdateCommand: testBrewPackageUpdateCommand}
+		brew := &fakeUpdateAdapter{name: "brew", kind: adapters.KindManager, policy: adapters.PolicyAlwaysUpdate, trust: security.TrustOfficial, packageUpdateCommand: testBrewPackageUpdateCommand}
 		gh := &fakeUpdateAdapter{name: "gh", kind: adapters.KindTool, policy: adapters.PolicyAlwaysUpdate, trust: security.TrustOfficial}
 		gh.manager = testManagerMap("brew")
 		gh.managerPackage = testManagerPackageMap("gh")
@@ -2018,7 +2018,7 @@ func TestRunUpdate_GroupGatedBlocksAndRuns(t *testing.T) {
 		brew.updatePackage = func(pkg string) (adapters.Result, error) {
 			return adapters.Result{Success: true, Before: "2.45.0", After: "2.45.0"}, nil
 		}
-		out, err := runUpdateDefault(t, &GlobalFlags{}, &UpdateFlags{}, "", brew, gh)
+		out, err := runUpdateDefault(t, &GlobalFlags{Only: "gh"}, &UpdateFlags{}, "", brew, gh)
 		if err != nil {
 			t.Fatalf("always group error: %v", err)
 		}
@@ -2063,7 +2063,7 @@ func TestRunUpdate_GroupCheckFailed(t *testing.T) {
 // group proceeds" on the default delegated path: a brew-owned package command
 // (`brew upgrade gh`, no sudo) risk is LOW, so it proceeds without a prompt.
 func TestRunUpdate_GroupNonSudoProceeds(t *testing.T) {
-	brew := &fakeUpdateAdapter{name: "brew", kind: adapters.KindManager, policy: adapters.PolicyAlwaysUpdate, trust: security.TrustOfficial, noDetect: true, packageUpdateCommand: testBrewPackageUpdateCommand}
+	brew := &fakeUpdateAdapter{name: "brew", kind: adapters.KindManager, policy: adapters.PolicyAlwaysUpdate, trust: security.TrustOfficial, packageUpdateCommand: testBrewPackageUpdateCommand}
 	gh := &fakeUpdateAdapter{name: "gh", kind: adapters.KindTool, policy: adapters.PolicyAlwaysUpdate, trust: security.TrustOfficial}
 	gh.manager = testManagerMap("brew")
 	gh.managerPackage = testManagerPackageMap("gh")
@@ -2074,7 +2074,7 @@ func TestRunUpdate_GroupNonSudoProceeds(t *testing.T) {
 		return adapters.Result{Success: true, Before: "2.45.0", After: "2.46.0"}, nil
 	}
 
-	out, err := runUpdateDefault(t, &GlobalFlags{}, &UpdateFlags{}, "", brew, gh)
+	out, err := runUpdateDefault(t, &GlobalFlags{Only: "gh"}, &UpdateFlags{}, "", brew, gh)
 	if err != nil {
 		t.Fatalf("non-sudo run error: %v", err)
 	}
@@ -2308,9 +2308,6 @@ func TestRunUpdate_CustomManagerDelegatedGate(t *testing.T) {
 	newDelegated := func(t *testing.T) (*fakeUpdateAdapter, adapters.Adapter) {
 		t.Helper()
 		mgr := fakeManagerRow("pacman", "sudo pacman -S --noconfirm pacman", "sudo pacman -S --noconfirm <pkg>", []string{"sudo"}, adapters.PolicyAlwaysUpdate)
-		// The manager must never be planned as its own row here, so only the
-		// delegated custom row can execute it.
-		mgr.noDetect = true
 		custom, err := adapters.NewCustomAdapter("mytool", "echo update", "", true, mgr)
 		if err != nil {
 			t.Fatalf("NewCustomAdapter error: %v", err)
@@ -2320,7 +2317,7 @@ func TestRunUpdate_CustomManagerDelegatedGate(t *testing.T) {
 
 	t.Run("interactive approval runs the manager package command", func(t *testing.T) {
 		mgr, custom := newDelegated(t)
-		out, err := runUpdateDefaultList(t, &GlobalFlags{}, &UpdateFlags{}, "y\n", []adapters.Adapter{mgr, custom})
+		out, err := runUpdateDefaultList(t, &GlobalFlags{Only: "mytool"}, &UpdateFlags{}, "y\n", []adapters.Adapter{mgr, custom})
 		if err != nil {
 			t.Fatalf("runUpdate error: %v", err)
 		}
@@ -2340,7 +2337,7 @@ func TestRunUpdate_CustomManagerDelegatedGate(t *testing.T) {
 
 	t.Run("--ci fails non-zero", func(t *testing.T) {
 		mgr, custom := newDelegated(t)
-		_, err := runUpdateDefaultList(t, &GlobalFlags{CI: true}, &UpdateFlags{}, "", []adapters.Adapter{mgr, custom})
+		_, err := runUpdateDefaultList(t, &GlobalFlags{CI: true, Only: "mytool"}, &UpdateFlags{}, "", []adapters.Adapter{mgr, custom})
 		if err == nil {
 			t.Fatal("runUpdate --ci error = nil, want non-zero exit for a delegated privileged manager row")
 		}
