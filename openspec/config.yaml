@@ -2,16 +2,16 @@ schema: spec-driven
 
 context: |
   Project: upp — cross-platform dev environment updater (Go binary) that updates a dev
-  environment (apt, brew, nvm/node, npm, pnpm, opencode, bun, gh, docker, go, winget,
+  environment (apt, brew, pacman, nvm/node, npm, pnpm, uv, opencode, bun, gh, docker, go, winget,
   scoop) plus custom tools defined in TOML.
   Stack: Go 1.27, cobra CLI (github.com/spf13/cobra), TOML config
   (github.com/BurntSushi/toml). Entry point: cmd/upp/main.go.
   Architecture: compiled binary, package-per-layer layout under internal/:
-  cli (cobra subcommands list/update/init/self-update), adapters (official
-  per-tool adapters + registry + custom), config, output, platform detection,
-   security/trust model, selfupdate, engine, uninstall.
-  Build/release: Makefile (build, build-all cross-compile for linux/darwin amd64+arm64
-  and windows amd64, test, test-race, test-cover, vet, lint, fmt, tidy, smoke).
+  cli (cobra subcommands list/update/init/self-update/uninstall/doctor), adapters (official
+  per-tool adapters + registry + custom), archive, bufferpool, catalog, config, doctor,
+  engine, lock, output, platform, security, selfupdate, uninstall, version.
+  Build/release: Makefile (build, build-all cross-compile for linux/darwin/windows amd64+arm64,
+  test, test-race, test-cover, vet, lint, fmt, tidy, smoke, release, publish).
   Conventions: gofmt, table-driven tests, cobra subcommands.
    Legacy Bash script (upp-legacy.sh) has been REMOVED — Go is the only stack.
    Git repo on main. 28 changes archived in openspec/changes/archive/.
@@ -19,7 +19,7 @@ context: |
    Specs: 13 domains (command-interface, config-system, ci-workflow, platform-detection, security-model,
    tool-adapter, ux-patterns, self-update, release-process, bulk-update, tool-ownership-model, uninstall,
    application-engine).
-   Commands: list, update, init, self-update, uninstall.
+   Commands: list, update, init, self-update, uninstall, doctor.
 
 testing:
   strict_tdd: true
@@ -51,7 +51,7 @@ rules:
   apply:
     guidelines:
       - Follow existing Go package layout and adapter pattern
-      - Keep upp list/update/init/self-update and --ci/--dry-run (-n)/--quiet (-q)/--verbose (-v)/--only working
+      - Keep upp list/update/init/self-update/uninstall/doctor and --ci/--dry-run (-n)/--quiet (-q)/--verbose (-v)/--only working
       - Add table-driven tests for any new behavior
     tdd: true
     test_command: "go test ./... -count=1"

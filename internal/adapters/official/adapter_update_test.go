@@ -526,12 +526,12 @@ func TestRunCmd_Failure(t *testing.T) {
 }
 
 func TestRunCmdArgs_Success(t *testing.T) {
-	stdout, _, err := runCmdArgs(context.Background(), "echo", "hello")
+	stdout, _, err := runCmdArgs(context.Background(), "go", "version")
 	if err != nil {
 		t.Fatalf("runCmdArgs error: %v", err)
 	}
-	if !strings.Contains(stdout, "hello") {
-		t.Errorf("stdout should contain 'hello', got: %q", stdout)
+	if !strings.Contains(stdout, "go version") {
+		t.Errorf("stdout should contain 'go version', got: %q", stdout)
 	}
 }
 

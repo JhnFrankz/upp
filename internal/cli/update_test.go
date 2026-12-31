@@ -1858,6 +1858,18 @@ func TestRunUpdate_DryRunPlannedFlags(t *testing.T) {
 
 	for _, flag := range []string{"--dry-run", "-n"} {
 		t.Run(flag, func(t *testing.T) {
+			cmd := NewUpdateCommand(&GlobalFlags{})
+			if err := cmd.ParseFlags([]string{flag}); err != nil {
+				t.Fatalf("ParseFlags(%q) error: %v", flag, err)
+			}
+			dryRun, err := cmd.Flags().GetBool("dry-run")
+			if err != nil {
+				t.Fatalf("GetBool(dry-run) error: %v", err)
+			}
+			if !dryRun {
+				t.Fatalf("flag %q did not set dry-run=true", flag)
+			}
+
 			adapterList := []adapters.Adapter{apt, gh, npm}
 			deps := updateDeps{
 				buildAdapterList: func(*config.Config, string) []adapters.Adapter {
@@ -1865,7 +1877,7 @@ func TestRunUpdate_DryRunPlannedFlags(t *testing.T) {
 				},
 				stdinIsTTY: func() bool { return false },
 			}
-			uf := &UpdateFlags{DryRun: true}
+			uf := &UpdateFlags{DryRun: dryRun}
 			out := withCapturedStdout(func() {
 				if err := runUpdate(&GlobalFlags{}, uf, deps); err != nil {
 					t.Fatalf("dry-run error: %v", err)
