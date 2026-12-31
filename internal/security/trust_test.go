@@ -356,3 +356,41 @@ func TestCheckNeedsConsent_DestructiveRmAndRedirects(t *testing.T) {
 		})
 	}
 }
+
+func TestClassifyCommand_WrappersAttachedFlagsAndDoubleQuotedSubstitutions(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		cmd       string
+		wantRisk  RiskLevel
+		wantPrivs bool
+	}{
+		{"timeout -- rm -rf", "timeout -- 10 rm -rf /", RiskHigh, false},
+		{"timeout -- su -c", "timeout -- 10 su -c id", RiskHigh, true},
+		{"timeout -- python3 -c", `timeout -- 10 python3 -c '__import__("os").system("id")'`, RiskHigh, false},
+		{"timeout -sKILL rm -rf", "timeout -sKILL 10 rm -rf /", RiskHigh, false},
+		{"timeout -- benign", "timeout -- 5 mytool --version", RiskLow, false},
+		{"cmd /c attached rmdir", `cmd /c"rmdir /s /q C:\important"`, RiskHigh, false},
+		{"cmd /k attached del", `cmd /k"del /f /s C:\important"`, RiskHigh, false},
+		{"cmd /C attached uppercase", `cmd /C"whoami"`, RiskHigh, false},
+		{"sh -c attached", `sh -c"rm -rf /tmp/x"`, RiskHigh, false},
+		{"bash -ec attached", `bash -ec"rm -rf /tmp/x"`, RiskHigh, false},
+		{"double-quoted $(rm -rf)", `echo "$(rm -rf /)"`, RiskHigh, false},
+		{"double-quoted $(sh -c)", `echo "$(sh -c 'rm -rf /')"`, RiskHigh, false},
+		{"double-quoted obfuscated sudo", `echo "$(s\udo id)"`, RiskHigh, true},
+		{"nested double-quoted substitution", `echo "$(echo "$(rm -rf /)")"`, RiskHigh, false},
+		{"single-quoted literal $(rm -rf) stays medium not high", `echo '$(rm -rf /)'`, RiskMedium, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := ClassifyCommand(tt.cmd); got != tt.wantRisk {
+				t.Errorf("ClassifyCommand(%q) = %v, want %v", tt.cmd, got, tt.wantRisk)
+			}
+			privs := DetectPrivileges(tt.cmd)
+			if tt.wantPrivs && len(privs) == 0 {
+				t.Errorf("DetectPrivileges(%q) = nil, want non-empty privileges", tt.cmd)
+			}
+		})
+	}
+}

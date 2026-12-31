@@ -149,37 +149,22 @@ func promptUser(cfg ConfirmConfig) ConfirmDecision {
 	}
 
 	const maxPromptInputBytes = 4096
-	ctx := cfg.Context
-	if ctx != nil {
-		if ctx.Err() != nil {
-			return ConfirmCanceled
-		}
-		entry, lineCh := acquirePromptLineChan(reader, maxPromptInputBytes)
-		select {
-		case <-ctx.Done():
-			return ConfirmCanceled
-		case raw := <-lineCh:
-			clearPromptPending(entry, lineCh)
-			input := strings.TrimSpace(strings.ToLower(raw))
-			if input == "y" || input == "yes" {
-				return ConfirmProceed
-			}
-			return ConfirmDeny
-		}
+	raw, ok := readPromptLineCtx(cfg.Context, reader, maxPromptInputBytes)
+	if !ok {
+		return ConfirmCanceled
 	}
-
-	input := strings.TrimSpace(strings.ToLower(readPromptLine(reader, maxPromptInputBytes)))
+	input := strings.TrimSpace(strings.ToLower(raw))
 	if input == "y" || input == "yes" {
 		return ConfirmProceed
 	}
-
 	return ConfirmDeny
 }
 
 type promptReaderEntry struct {
 	source  io.Reader
 	br      *bufio.Reader
-	pending chan string
+	turn    chan struct{} // buffered(1): serializes active callers on the same reader
+	pending chan string   // non-nil while an in-flight read (including from a canceled caller) is active
 }
 
 var (
@@ -196,7 +181,10 @@ func sameReader(a, b io.Reader) bool {
 	return a == b
 }
 
-func getPromptEntryLocked(reader io.Reader, maxBytes int) *promptReaderEntry {
+func getPromptEntry(reader io.Reader, maxBytes int) *promptReaderEntry {
+	promptReaderMu.Lock()
+	defer promptReaderMu.Unlock()
+
 	for _, e := range promptEntries {
 		if sameReader(e.source, reader) {
 			return e
@@ -205,13 +193,16 @@ func getPromptEntryLocked(reader io.Reader, maxBytes int) *promptReaderEntry {
 	if len(promptEntries) > 16 {
 		kept := promptEntries[:0]
 		for _, e := range promptEntries {
-			if e.pending != nil {
+			if e.pending != nil || len(e.turn) > 0 {
 				kept = append(kept, e)
 			}
 		}
 		promptEntries = kept
 	}
-	e := &promptReaderEntry{source: reader}
+	e := &promptReaderEntry{
+		source: reader,
+		turn:   make(chan struct{}, 1),
+	}
 	if _, ok := reader.(io.ByteReader); !ok {
 		e.br = bufio.NewReaderSize(reader, maxBytes)
 	}
@@ -219,20 +210,19 @@ func getPromptEntryLocked(reader io.Reader, maxBytes int) *promptReaderEntry {
 	return e
 }
 
-func acquirePromptLineChan(reader io.Reader, maxBytes int) (*promptReaderEntry, chan string) {
+func acquirePromptLineChan(entry *promptReaderEntry, maxBytes int) chan string {
 	promptReaderMu.Lock()
 	defer promptReaderMu.Unlock()
 
-	entry := getPromptEntryLocked(reader, maxBytes)
 	if entry.pending != nil {
-		return entry, entry.pending
+		return entry.pending
 	}
 	ch := make(chan string, 1)
 	entry.pending = ch
 	go func() {
 		ch <- readPromptLineFromEntry(entry, maxBytes)
 	}()
-	return entry, ch
+	return ch
 }
 
 func clearPromptPending(entry *promptReaderEntry, ch chan string) {
@@ -243,23 +233,44 @@ func clearPromptPending(entry *promptReaderEntry, ch chan string) {
 	promptReaderMu.Unlock()
 }
 
-func readPromptLine(reader io.Reader, maxBytes int) string {
-	promptReaderMu.Lock()
-	entry := getPromptEntryLocked(reader, maxBytes)
-	if entry.pending != nil {
-		ch := entry.pending
-		promptReaderMu.Unlock()
-		raw := <-ch
-		clearPromptPending(entry, ch)
-		return raw
+// readPromptLineCtx reads a single line from reader while honoring ctx
+// cancellation. Concurrent callers on the same reader serialize via entry.turn;
+// a canceled caller leaves entry.pending intact so the next caller reuses the
+// in-flight read without spawning competing goroutines or deadlocking.
+func readPromptLineCtx(ctx context.Context, reader io.Reader, maxBytes int) (string, bool) {
+	if ctx != nil && ctx.Err() != nil {
+		return "", false
 	}
-	ch := make(chan string, 1)
-	entry.pending = ch
-	promptReaderMu.Unlock()
+	entry := getPromptEntry(reader, maxBytes)
+	if ctx != nil {
+		select {
+		case <-ctx.Done():
+			return "", false
+		case entry.turn <- struct{}{}:
+		}
+	} else {
+		entry.turn <- struct{}{}
+	}
+	defer func() { <-entry.turn }()
 
-	raw := readPromptLineFromEntry(entry, maxBytes)
-	clearPromptPending(entry, ch)
-	return raw
+	if ctx != nil && ctx.Err() != nil {
+		return "", false
+	}
+
+	lineCh := acquirePromptLineChan(entry, maxBytes)
+	if ctx != nil {
+		select {
+		case <-ctx.Done():
+			return "", false
+		case raw := <-lineCh:
+			clearPromptPending(entry, lineCh)
+			return raw, true
+		}
+	}
+
+	raw := <-lineCh
+	clearPromptPending(entry, lineCh)
+	return raw, true
 }
 
 func readPromptLineFromEntry(entry *promptReaderEntry, maxBytes int) string {

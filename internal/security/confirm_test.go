@@ -603,3 +603,46 @@ func TestConfirmAction_ContextCanceledUnblocksPrompt(t *testing.T) {
 		t.Fatalf("second ConfirmAction after cancel = %v, want ConfirmDeny", got)
 	}
 }
+
+func TestConfirmAction_ConcurrentNilContextDoesNotDeadlock(t *testing.T) {
+	pr, pw := io.Pipe()
+	defer func() { _ = pw.Close() }()
+	defer func() { _ = pr.Close() }()
+
+	done1 := make(chan ConfirmDecision, 1)
+	done2 := make(chan ConfirmDecision, 1)
+
+	go func() {
+		done1 <- ConfirmAction(ConfirmConfig{
+			Context:    nil,
+			ToolName:   "tool1",
+			TrustLevel: TrustCustomUntrusted,
+			RiskLevel:  RiskHigh,
+			Command:    "sudo tool1",
+			Reader:     pr,
+			Writer:     io.Discard,
+		})
+	}()
+	go func() {
+		done2 <- ConfirmAction(ConfirmConfig{
+			Context:    context.Background(),
+			ToolName:   "tool2",
+			TrustLevel: TrustCustomUntrusted,
+			RiskLevel:  RiskHigh,
+			Command:    "sudo tool2",
+			Reader:     pr,
+			Writer:     io.Discard,
+		})
+	}()
+
+	if _, err := io.WriteString(pw, "y\nn\n"); err != nil {
+		t.Fatalf("write to pipe: %v", err)
+	}
+
+	got1 := <-done1
+	got2 := <-done2
+	if (got1 == ConfirmProceed && got2 == ConfirmDeny) || (got1 == ConfirmDeny && got2 == ConfirmProceed) {
+		return
+	}
+	t.Fatalf("unexpected concurrent decisions: got1=%v got2=%v (want one Proceed and one Deny)", got1, got2)
+}

@@ -15,8 +15,17 @@ type shellSegment struct {
 
 // splitShellSegments splits a shell command into segments on unquoted
 // separators while preserving quotes and backslash escapes so downstream
-// tokenizers can inspect both raw and unquoted forms.
+// tokenizers can inspect both raw and unquoted forms. It also recursively
+// extracts command substitutions (`...` and $(...)) outside single quotes
+// (including inside double quotes) up to a bounded depth.
 func splitShellSegments(cmd string) []shellSegment {
+	return splitShellSegmentsDepth(cmd, 0)
+}
+
+func splitShellSegmentsDepth(cmd string, depth int) []shellSegment {
+	if depth > 4 {
+		return nil
+	}
 	var segs []shellSegment
 	var quote byte
 	start := 0
@@ -82,21 +91,18 @@ func splitShellSegments(cmd string) []shellSegment {
 		}
 	}
 	flush(len(cmd))
-	if strings.ContainsRune(cmd, '`') {
-		for _, sub := range extractBacktickSubexprs(cmd, 0) {
-			segs = append(segs, splitShellSegmentsNoBacktick(sub)...)
+	if depth < 4 && (strings.ContainsRune(cmd, '`') || strings.Contains(cmd, "$(")) {
+		for _, sub := range extractCommandSubexprs(cmd) {
+			segs = append(segs, splitShellSegmentsDepth(sub, depth+1)...)
 		}
 	}
 	return segs
 }
 
-// extractBacktickSubexprs collects command-substitution bodies inside unescaped
-// backticks outside single quotes (backticks execute both unquoted and inside
-// double quotes in POSIX shells).
-func extractBacktickSubexprs(cmd string, depth int) []string {
-	if depth > 4 || !strings.ContainsRune(cmd, '`') {
-		return nil
-	}
+// extractCommandSubexprs collects command-substitution bodies inside unescaped
+// backticks (`...`) and double-quoted $(...) outside single quotes (POSIX
+// shells execute both inside double quotes).
+func extractCommandSubexprs(cmd string) []string {
 	var subs []string
 	var quote byte
 	for i := 0; i < len(cmd); i++ {
@@ -143,77 +149,62 @@ func extractBacktickSubexprs(cmd string, depth int) []string {
 				}
 				i = j
 			}
+			continue
+		}
+		if quote == '"' && ch == '$' && i+1 < len(cmd) && cmd[i+1] == '(' {
+			start := i + 2
+			j := start
+			parenDepth := 1
+			var innerQuote byte
+			for j < len(cmd) && parenDepth > 0 {
+				c := cmd[j]
+				if innerQuote == '\'' {
+					if c == '\'' {
+						innerQuote = 0
+					}
+					j++
+					continue
+				}
+				if c == '\\' && j+1 < len(cmd) {
+					j += 2
+					continue
+				}
+				if innerQuote == 0 && c == '\'' {
+					innerQuote = '\''
+					j++
+					continue
+				}
+				if c == '"' {
+					if innerQuote == '"' {
+						innerQuote = 0
+					} else {
+						innerQuote = '"'
+					}
+					j++
+					continue
+				}
+				if innerQuote == 0 {
+					if c == '(' {
+						parenDepth++
+					} else if c == ')' {
+						parenDepth--
+						if parenDepth == 0 {
+							break
+						}
+					}
+				}
+				j++
+			}
+			if parenDepth == 0 && j < len(cmd) {
+				inner := strings.TrimSpace(cmd[start:j])
+				if inner != "" {
+					subs = append(subs, inner)
+				}
+				i = j
+			}
 		}
 	}
 	return subs
-}
-
-func splitShellSegmentsNoBacktick(cmd string) []shellSegment {
-	var segs []shellSegment
-	var quote byte
-	start := 0
-
-	flush := func(end int) {
-		raw := strings.TrimSpace(cmd[start:end])
-		if raw == "" {
-			return
-		}
-		tokens := platform.TokenizeShellCommand(raw)
-		if len(tokens) > 0 {
-			segs = append(segs, shellSegment{raw: raw, tokens: tokens})
-		}
-	}
-
-	for i := 0; i < len(cmd); i++ {
-		ch := cmd[i]
-		if quote != 0 {
-			if ch == quote {
-				quote = 0
-				continue
-			}
-			if quote == '"' && ch == '\\' && i+1 < len(cmd) {
-				i++
-			}
-			continue
-		}
-		if ch == '\'' || ch == '"' {
-			quote = ch
-			continue
-		}
-		if ch == '\\' && i+1 < len(cmd) {
-			i++
-			continue
-		}
-		switch ch {
-		case ';', '\n', '(', ')', '{', '}':
-			flush(i)
-			start = i + 1
-		case '&':
-			if i+1 < len(cmd) && cmd[i+1] == '&' {
-				flush(i)
-				i++
-				start = i + 1
-				continue
-			}
-			if i+1 < len(cmd) && cmd[i+1] == '>' {
-				i++
-				continue
-			}
-			if i > 0 && (cmd[i-1] == '>' || cmd[i-1] == '<' || cmd[i-1] == '|') {
-				continue
-			}
-			flush(i)
-			start = i + 1
-		case '|':
-			flush(i)
-			if i+1 < len(cmd) && (cmd[i+1] == '|' || cmd[i+1] == '&') {
-				i++
-			}
-			start = i + 1
-		}
-	}
-	flush(len(cmd))
-	return segs
 }
 
 // skipCommandPrefixes advances past env assignments (KEY=val) and benign/common
@@ -321,6 +312,10 @@ func skipCommandPrefixes(tokens []string) (idx int, payloads []string) {
 				next := tokens[i]
 				if next == "--" {
 					i++
+					// Even after "--", the first positional argument to timeout is the duration.
+					if i < len(tokens) {
+						i++
+					}
 					break
 				}
 				if next == "-s" || next == "--signal" || next == "-k" || next == "--kill-after" {
@@ -618,11 +613,23 @@ func isShellOrInterpreterExec(tokens []string, idx int) (bool, []string) {
 			if arg == "--" {
 				break
 			}
-			if arg == "-c" || (strings.HasPrefix(arg, "-") && !strings.HasPrefix(arg, "--") && strings.ContainsRune(arg[1:], 'c')) {
+			if arg == "-c" {
 				if i+1 < len(args) {
 					return true, []string{args[i+1]}
 				}
 				return true, nil
+			}
+			if strings.HasPrefix(arg, "-") && !strings.HasPrefix(arg, "--") && len(arg) > 1 {
+				flags := arg[1:]
+				if pos := strings.IndexByte(flags, 'c'); pos >= 0 {
+					if pos < len(flags)-1 {
+						return true, []string{flags[pos+1:]}
+					}
+					if i+1 < len(args) {
+						return true, []string{args[i+1]}
+					}
+					return true, nil
+				}
 			}
 		}
 	case "cmd":
@@ -633,6 +640,13 @@ func isShellOrInterpreterExec(tokens []string, idx int) (bool, []string) {
 					return true, []string{strings.Join(args[i+1:], " ")}
 				}
 				return true, nil
+			}
+			if strings.HasPrefix(lower, "/c") || strings.HasPrefix(lower, "/k") {
+				rest := arg[2:]
+				if i+1 < len(args) {
+					rest = rest + " " + strings.Join(args[i+1:], " ")
+				}
+				return true, []string{strings.TrimSpace(rest)}
 			}
 		}
 	case "powershell", "pwsh":
