@@ -14,7 +14,10 @@ import (
 	"golang.org/x/term"
 )
 
-type nonInteractiveCtxKey struct{}
+type (
+	nonInteractiveCtxKey struct{}
+	sudoPreAuthedCtxKey  struct{}
+)
 
 // WithNonInteractive returns a derived context that marks execution as
 // non-interactive (e.g. --ci mode) so interactive helpers such as sudo -v
@@ -36,6 +39,26 @@ func IsNonInteractive(ctx context.Context) bool {
 	return v
 }
 
+// WithSudoPreAuthed returns a derived context marking that EnsureSudoAuthForOS
+// has already run for the current phase, preventing duplicate sudo -v prompts
+// inside worker goroutines (e.g. over an active CheckBoard).
+func WithSudoPreAuthed(ctx context.Context) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, sudoPreAuthedCtxKey{}, true)
+}
+
+// IsSudoPreAuthed reports whether ctx was marked pre-authenticated via
+// WithSudoPreAuthed.
+func IsSudoPreAuthed(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	v, _ := ctx.Value(sudoPreAuthedCtxKey{}).(bool)
+	return v
+}
+
 const sudoAuthTimeout = 2 * time.Minute
 
 var (
@@ -44,6 +67,8 @@ var (
 	stdinIsTerminalFn = func() bool {
 		return term.IsTerminal(int(os.Stdin.Fd()))
 	}
+	termGetStateFn    = term.GetState
+	termRestoreFn     = term.Restore
 	sudoCachedCheckFn = func(ctx context.Context) error {
 		return exec.CommandContext(ctx, "sudo", "-n", "true").Run()
 	}
@@ -51,19 +76,8 @@ var (
 		authCtx, cancel := context.WithTimeout(ctx, sudoAuthTimeout)
 		defer cancel()
 		cmd := exec.CommandContext(authCtx, "sudo", "-v")
-		cmd.Stdin = os.Stdin
-		cmd.Stdout = os.Stdout
-		cmd.Stderr = os.Stderr
-		cmd.WaitDelay = execReapDelay
-		// Send SIGINT instead of SIGKILL on cancel/timeout so sudo can restore
-		// TTY echo state before exiting.
-		cmd.Cancel = func() error {
-			if cmd.Process != nil {
-				return cmd.Process.Signal(os.Interrupt)
-			}
-			return nil
-		}
-		return cmd.Run()
+		_, _, err := runForegroundTTYCommand(authCtx, cmd, false)
+		return err
 	}
 )
 
@@ -140,6 +154,9 @@ func EnsureSudoAuthForOS(ctx context.Context, goos string) error {
 	// caching credentials, so a subsequent `sudo -n` would always fail. Detect
 	// this on interactive TTY runs while keeping --ci/non-TTY fail-closed.
 	if err := sudoCachedCheckFn(ctx); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
 		sudoNoCacheTTY.Store(true)
 	} else {
 		sudoNoCacheTTY.Store(false)

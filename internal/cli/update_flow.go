@@ -45,6 +45,7 @@ func (s *UpdateSession) RunSequential(filteredAdapters []adapters.Adapter) error
 			return err
 		}
 	}
+	checkCtx := s.Ctx
 	if !s.GlobalFlags.CI {
 		for _, a := range checkAdapters {
 			if _, skipped := a.(unconsentedCheckAdapter); skipped {
@@ -54,11 +55,12 @@ func (s *UpdateSession) RunSequential(filteredAdapters []adapters.Adapter) error
 				if err := adapters.EnsureSudoAuthForOS(s.Ctx, s.OSName); err != nil {
 					return err
 				}
+				checkCtx = adapters.WithSudoPreAuthed(s.Ctx)
 				break
 			}
 		}
 	}
-	outcomes, err := s.Engine.Check(s.Ctx, checkAdapters, nil)
+	outcomes, err := s.Engine.Check(checkCtx, checkAdapters, nil)
 	if err != nil {
 		return err
 	}
@@ -229,6 +231,8 @@ func (s *UpdateSession) RunInteractive(filteredAdapters []adapters.Adapter) erro
 		return err
 	}
 	checkAdapters = authorized
+	checkCtx := s.Ctx
+	hasSudoCheck := false
 	if !s.GlobalFlags.CI {
 		for _, a := range checkAdapters {
 			if _, skipped := a.(unconsentedCheckAdapter); skipped {
@@ -238,20 +242,34 @@ func (s *UpdateSession) RunInteractive(filteredAdapters []adapters.Adapter) erro
 				if err := adapters.EnsureSudoAuthForOS(s.Ctx, s.OSName); err != nil {
 					return err
 				}
+				checkCtx = adapters.WithSudoPreAuthed(s.Ctx)
+				hasSudoCheck = true
 				break
 			}
 		}
 	}
-	names := make([]string, len(checkAdapters))
-	for i, a := range checkAdapters {
-		names[i] = a.Info().Name
+	var outcomes []engine.CheckOutcome
+	var checkErr error
+	if hasSudoCheck && adapters.NeedsInteractiveSudoTTY(checkCtx, s.OSName, "sudo") {
+		// On timestamp_timeout=0 hosts, sudo must prompt on /dev/tty during
+		// checks; skip the live ANSI CheckBoard so prompts and redraws never
+		// interleave, then print each settled outcome line cleanly.
+		outcomes, checkErr = s.Engine.Check(checkCtx, checkAdapters, nil)
+		for i := range outcomes {
+			s.Renderer.ToolLine(outcomeToToolResult(&outcomes[i]))
+		}
+	} else {
+		names := make([]string, len(checkAdapters))
+		for i, a := range checkAdapters {
+			names[i] = a.Info().Name
+		}
+		board := output.NewCheckBoard(s.Out, s.Renderer.Color(), names)
+		board.Start()
+		outcomes, checkErr = s.Engine.Check(checkCtx, checkAdapters, func(prog engine.CheckProgress) {
+			board.Complete(prog.Index, outcomeToToolResult(&prog.Outcome))
+		})
+		board.Finish()
 	}
-	board := output.NewCheckBoard(s.Out, s.Renderer.Color(), names)
-	board.Start()
-	outcomes, checkErr := s.Engine.Check(s.Ctx, checkAdapters, func(prog engine.CheckProgress) {
-		board.Complete(prog.Index, outcomeToToolResult(&prog.Outcome))
-	})
-	board.Finish()
 
 	if checkErr != nil {
 		return checkErr
