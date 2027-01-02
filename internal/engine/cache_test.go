@@ -211,7 +211,7 @@ func TestCheckCache_InvalidateBlocksStaleSaveAndConfigChangeInvalidates(t *testi
 	// Fresh Save after Invalidate succeeds, then changing config.toml invalidates Load.
 	freshTime := c.now().Add(time.Millisecond)
 	c.Save(platform.OSLinux, map[string]cachedOutcome{
-		"npm": {ToolID: "npm", ToolName: "npm", Status: StatusCurrent, CheckedAt: freshTime},
+		"npm": {ToolID: "npm", ToolName: "npm", Status: StatusCurrent, StartedAt: freshTime, CheckedAt: freshTime},
 	}, freshTime)
 	if loaded := c.Load(platform.OSLinux); len(loaded) != 1 {
 		t.Fatalf("expected 1 cached entry after fresh Save, got %+v", loaded)
@@ -221,5 +221,39 @@ func TestCheckCache_InvalidateBlocksStaleSaveAndConfigChangeInvalidates(t *testi
 	}
 	if loaded := c.Load(platform.OSLinux); len(loaded) != 0 {
 		t.Fatalf("expected config change to invalidate cache, got %+v", loaded)
+	}
+}
+
+func TestCheckCache_LoadRejectsEntriesStartedBeforeInvalidation(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
+
+	cachePath := filepath.Join(t.TempDir(), "check-cache.json")
+	c := newCheckCache(cachePath, 60*time.Second)
+	base := time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC)
+	c.nowFn = func() time.Time { return base }
+
+	started := base
+	// Advance clock to invalidate, then simulate a late rename that lands
+	// check-cache.json AFTER Invalidate() completed.
+	c.nowFn = func() time.Time { return base.Add(10 * time.Millisecond) }
+	c.Invalidate()
+	c.Save(platform.OSLinux, map[string]cachedOutcome{
+		"npm": {ToolID: "npm", ToolName: "npm", Status: StatusCurrent, StartedAt: started, CheckedAt: started},
+	})
+	if loaded := c.Load(platform.OSLinux); len(loaded) != 0 {
+		t.Fatalf("Load() returned stale entry started before invalidation marker: %+v", loaded)
+	}
+	// Back-to-back Invalidate at same timestamp must stay strictly monotonic.
+	prevInv, ok := c.readInvalidationNano()
+	if !ok {
+		t.Fatal("expected invalidation marker to exist")
+	}
+	c.Invalidate()
+	nextInv, ok := c.readInvalidationNano()
+	if !ok || nextInv <= prevInv {
+		t.Fatalf("expected strictly monotonic .inv stamp (%d > %d)", nextInv, prevInv)
 	}
 }

@@ -6,8 +6,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/JhnFrankz/upp/internal/adapters/official"
 	"github.com/JhnFrankz/upp/internal/config"
+	"github.com/JhnFrankz/upp/internal/engine"
 	"github.com/JhnFrankz/upp/internal/lock"
+	"github.com/JhnFrankz/upp/internal/platform"
 )
 
 func TestInit_LockAlreadyRunning(t *testing.T) {
@@ -122,5 +125,49 @@ func TestInit_CanceledContext(t *testing.T) {
 	err := runInit(ctx, &GlobalFlags{CI: true}, initDeps{})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("runInit(canceled) error = %v, want context.Canceled", err)
+	}
+}
+
+func TestApplyInitOwnershipClosure(t *testing.T) {
+	platformAdapters := official.AdaptersForPlatform(platform.OSLinux)
+	present := make([]bool, len(platformAdapters))
+	for i, a := range platformAdapters {
+		switch a.Info().ID {
+		case "gh", "docker", "npm":
+			present[i] = true
+		}
+	}
+
+	enabledSet, skipped := applyInitOwnershipClosure(platform.OSLinux, platformAdapters, present)
+	if enabledSet["gh"] || enabledSet["docker"] {
+		t.Errorf("expected gh and docker disabled when apt/pacman are absent, got enabledSet=%v", enabledSet)
+	}
+	if !enabledSet["npm"] {
+		t.Errorf("expected standalone npm to remain enabled, got enabledSet=%v", enabledSet)
+	}
+	if len(skipped) < 2 {
+		t.Errorf("expected skip warnings for gh and docker, got %v", skipped)
+	}
+
+	// Verify saved config never wraps any enabled adapter in disabledManagerAdapter.
+	cfg := config.DefaultConfig()
+	cfg.Tools = make(map[string]config.ToolConfig, len(platformAdapters))
+	for _, a := range platformAdapters {
+		id := a.Info().ID
+		cfg.Tools[id] = config.ToolConfig{Enabled: enabledSet[id]}
+	}
+	eng := engine.New(cfg, platform.OSLinux)
+	resolved, err := eng.Resolve(engine.Filter{})
+	if err != nil {
+		t.Fatalf("Resolve error: %v", err)
+	}
+	prepared := engine.PrepareCheckAdapters(resolved, platform.OSLinux, resolved)
+	for _, a := range prepared {
+		if a.Info().ID == "gh" || a.Info().ID == "docker" {
+			t.Errorf("%s should not be enabled in resolved adapters when manager is missing", a.Info().ID)
+		}
+		if _, err := a.Check(context.Background()); err != nil && strings.Contains(err.Error(), "disabled in configuration") {
+			t.Errorf("adapter %s wrapped in disabledManagerAdapter: %v", a.Info().ID, err)
+		}
 	}
 }

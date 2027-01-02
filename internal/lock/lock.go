@@ -130,9 +130,13 @@ func (l *Lock) Release() error {
 			return
 		}
 		// Unlink the path while still holding the lock on platforms that permit it,
-		// preventing a race where another process locks the descriptor between unlock and remove.
+		// verifying inode identity first so we never unlink a lockfile recreated
+		// at the same path by another process after an external deletion.
 		statF, errF := l.file.Stat()
-		removeErr := os.Remove(l.path)
+		var removeErr error
+		if statP, errP := os.Stat(l.path); errF == nil && errP == nil && os.SameFile(statF, statP) {
+			removeErr = os.Remove(l.path)
+		}
 		unlockErr := unlock(l.file)
 		closeErr := l.file.Close()
 		l.file = nil

@@ -40,14 +40,15 @@ func (s CheckStatus) String() string {
 
 // CheckOutcome encapsulates the pure domain result of an adapter check.
 type CheckOutcome struct {
-	ToolID          string
-	ToolName        string
-	Status          CheckStatus
-	CurrentVersion  string
-	LatestVersion   string
-	UpdateAvailable bool
-	Err             error
-	Stderr          string
+	ToolID           string
+	ToolName         string
+	Status           CheckStatus
+	CurrentVersion   string
+	LatestVersion    string
+	UpdateAvailable  bool
+	OwnerUnavailable bool
+	Err              error
+	Stderr           string
 }
 
 // CheckProgress represents a progress event emitted during concurrent checking.

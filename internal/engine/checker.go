@@ -59,13 +59,14 @@ func (o *ownedCheckerAdapter) Check(ctx context.Context) (adapters.UpdateInfo, e
 				return adapters.UpdateInfo{}, cerr
 			}
 			return adapters.UpdateInfo{
-				CurrentVersion:  cur,
-				LatestVersion:   cur,
-				UpdateAvailable: false,
+				CurrentVersion:   cur,
+				LatestVersion:    cur,
+				UpdateAvailable:  false,
+				OwnerUnavailable: true,
 			}, nil
 		}
 		if ca, ok := adapters.UnwrapAdapter(o.Adapter).(*adapters.CustomAdapter); ok && ca.HasManagerChecker() {
-			return adapters.UpdateInfo{}, nil
+			return adapters.UpdateInfo{OwnerUnavailable: true}, nil
 		}
 		return o.Adapter.Check(ctx)
 	}

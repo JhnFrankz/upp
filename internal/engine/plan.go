@@ -164,10 +164,12 @@ func buildPlannedUpdate(oc CheckOutcome, filter Filter, idx adapterIndex, osName
 	}
 
 	owner := resolvingOwnerIndex(a, info, osName, canonOS, idx)
-	if owner != nil && skippedOwners[strings.ToLower(owner.Name())] {
-		// Manager is enabled in config but absent on PATH (StatusSkipped):
-		// do not inherit its PolicyAlwaysUpdate or schedule an UpdatePackage
-		// call that would fail with ErrNotInstalled.
+	if oc.OwnerUnavailable || (owner != nil && skippedOwners[strings.ToLower(owner.Name())]) {
+		// Manager is enabled in config but absent on PATH (either observed as
+		// StatusSkipped in outcomes, or signaled via OwnerUnavailable when
+		// --only excluded the manager from outcomes): do not inherit its
+		// PolicyAlwaysUpdate or schedule an UpdatePackage call that would fail
+		// with ErrNotInstalled.
 		return PlannedUpdate{}, false
 	}
 	policy := adapters.PolicyGated

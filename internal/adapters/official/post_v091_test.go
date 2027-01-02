@@ -3,6 +3,7 @@ package official
 import (
 	"context"
 	"errors"
+	"os"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -166,5 +167,30 @@ func TestGoCheck_UnmanagedNonLinuxDoesNotScheduleUnsupportedUpdate(t *testing.T)
 				t.Errorf("goDevVersionFn was called on unmanaged %s; should skip unsupported manual check", goos)
 			}
 		})
+	}
+}
+
+func TestNVMSourcePrefix_StaleNVMDirExportsFallback(t *testing.T) {
+	home := t.TempDir()
+	nvmDir := home + "/.nvm"
+	if err := os.MkdirAll(nvmDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(nvmDir+"/nvm.sh", []byte("#!/bin/sh\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("NVM_DIR", home+"/stale-missing-nvm")
+
+	got := nvmSourcePrefix()
+	want := `export NVM_DIR='` + nvmDir + `' && source "$NVM_DIR/nvm.sh"`
+	if got != want {
+		t.Errorf("nvmSourcePrefix() with stale NVM_DIR = %q, want %q", got, want)
+	}
+
+	// Valid NVM_DIR keeps the canonical source expression unchanged.
+	t.Setenv("NVM_DIR", nvmDir)
+	if gotValid := nvmSourcePrefix(); gotValid != `source "${NVM_DIR:-$HOME/.nvm}/nvm.sh"` {
+		t.Errorf("nvmSourcePrefix() with valid NVM_DIR = %q, want canonical source", gotValid)
 	}
 }

@@ -19,16 +19,18 @@ import (
 // re-probing package managers and remote registries.
 const DefaultCheckCacheTTL = 60 * time.Second
 
-const checkCacheVersion = 2
+const checkCacheVersion = 3
 
 type cachedOutcome struct {
-	ToolID          string      `json:"tool_id"`
-	ToolName        string      `json:"tool_name"`
-	Status          CheckStatus `json:"status"`
-	CurrentVersion  string      `json:"current_version,omitempty"`
-	LatestVersion   string      `json:"latest_version,omitempty"`
-	UpdateAvailable bool        `json:"update_available,omitempty"`
-	CheckedAt       time.Time   `json:"checked_at"`
+	ToolID           string      `json:"tool_id"`
+	ToolName         string      `json:"tool_name"`
+	Status           CheckStatus `json:"status"`
+	CurrentVersion   string      `json:"current_version,omitempty"`
+	LatestVersion    string      `json:"latest_version,omitempty"`
+	UpdateAvailable  bool        `json:"update_available,omitempty"`
+	OwnerUnavailable bool        `json:"owner_unavailable,omitempty"`
+	StartedAt        time.Time   `json:"started_at,omitempty"`
+	CheckedAt        time.Time   `json:"checked_at"`
 }
 
 type checkCacheFile struct {
@@ -86,23 +88,31 @@ func (c *checkCache) invalidationMarkerPath() string {
 	return c.path + ".inv"
 }
 
+func (c *checkCache) readInvalidationNano() (int64, bool) {
+	if c == nil || c.path == "" {
+		return 0, false
+	}
+	data, err := os.ReadFile(c.invalidationMarkerPath())
+	if err != nil {
+		return 0, false
+	}
+	invNano, err := strconv.ParseInt(strings.TrimSpace(string(data)), 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	return invNano, true
+}
+
 func (c *checkCache) invalidatedAfter(startedAt time.Time) bool {
 	if c == nil || c.path == "" || startedAt.IsZero() {
 		return false
 	}
-	data, err := os.ReadFile(c.invalidationMarkerPath())
-	if err != nil {
-		return false
-	}
-	invNano, err := strconv.ParseInt(strings.TrimSpace(string(data)), 10, 64)
-	if err != nil {
-		return false
-	}
-	return invNano >= startedAt.UnixNano()
+	invNano, ok := c.readInvalidationNano()
+	return ok && invNano >= startedAt.UnixNano()
 }
 
-// Load returns fresh cached outcomes matching osName, PATH, and config hash.
-// Missing, corrupt, or mismatched cache files return an empty map.
+// Load returns fresh cached outcomes matching osName, PATH, config hash, and
+// invalidation marker. Missing, corrupt, or mismatched cache files return nil.
 func (c *checkCache) Load(osName string) map[string]cachedOutcome {
 	if c == nil || c.path == "" {
 		return nil
@@ -118,10 +128,14 @@ func (c *checkCache) Load(osName string) map[string]cachedOutcome {
 	if f.Version != checkCacheVersion || f.OS != osName || f.PathHash != pathHash() || f.ConfigHash != configHash() {
 		return nil
 	}
+	invNano, hasInv := c.readInvalidationNano()
 	now := c.now()
 	fresh := make(map[string]cachedOutcome, len(f.Entries))
 	for k, e := range f.Entries {
 		if e.CheckedAt.IsZero() || e.CheckedAt.After(now.Add(time.Second)) {
+			continue
+		}
+		if hasInv && (e.StartedAt.IsZero() || e.StartedAt.UnixNano() <= invNano) {
 			continue
 		}
 		if now.Sub(e.CheckedAt) <= c.ttl {
@@ -178,28 +192,55 @@ func (c *checkCache) Save(osName string, entries map[string]cachedOutcome, start
 	renamed = true
 }
 
-// Invalidate deletes the cache file and records a monotonic invalidation
-// timestamp so in-flight checks started earlier cannot resurrect stale data.
+// Invalidate deletes the cache file and atomically records a strictly
+// monotonic invalidation timestamp so in-flight checks started earlier cannot
+// resurrect stale data even if their Save rename completes after Remove.
 func (c *checkCache) Invalidate() {
 	if c == nil || c.path == "" {
 		return
 	}
 	_ = os.Remove(c.path)
 	dir := filepath.Dir(c.path)
-	if err := os.MkdirAll(dir, 0o755); err == nil {
-		stamp := strconv.FormatInt(c.now().UnixNano(), 10)
-		_ = os.WriteFile(c.invalidationMarkerPath(), []byte(stamp), 0o600)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return
+	}
+	stamp := c.now().UnixNano()
+	if prev, ok := c.readInvalidationNano(); ok && prev >= stamp {
+		stamp = prev + 1
+	}
+	tmp, err := os.CreateTemp(dir, "check-cache-inv-*.tmp")
+	if err != nil {
+		return
+	}
+	tmpName := tmp.Name()
+	renamed := false
+	defer func() {
+		if !renamed {
+			_ = os.Remove(tmpName)
+		}
+	}()
+	if _, err := tmp.WriteString(strconv.FormatInt(stamp, 10)); err != nil {
+		_ = tmp.Close()
+		return
+	}
+	if err := tmp.Close(); err != nil {
+		return
+	}
+	_ = os.Chmod(tmpName, 0o600)
+	if err := os.Rename(tmpName, c.invalidationMarkerPath()); err == nil {
+		renamed = true
 	}
 }
 
 func (e cachedOutcome) toCheckOutcome() CheckOutcome {
 	return CheckOutcome{
-		ToolID:          e.ToolID,
-		ToolName:        e.ToolName,
-		Status:          e.Status,
-		CurrentVersion:  e.CurrentVersion,
-		LatestVersion:   e.LatestVersion,
-		UpdateAvailable: e.UpdateAvailable,
+		ToolID:           e.ToolID,
+		ToolName:         e.ToolName,
+		Status:           e.Status,
+		CurrentVersion:   e.CurrentVersion,
+		LatestVersion:    e.LatestVersion,
+		UpdateAvailable:  e.UpdateAvailable,
+		OwnerUnavailable: e.OwnerUnavailable,
 	}
 }
 

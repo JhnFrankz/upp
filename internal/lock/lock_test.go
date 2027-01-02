@@ -272,3 +272,35 @@ func TestAcquire_CrossProcess(t *testing.T) {
 		t.Fatalf("child Acquire while parent holds lock: err=%v, want exit code 42", err)
 	}
 }
+
+func TestRelease_DoesNotUnlinkRecreatedLockfile(t *testing.T) {
+	if os.PathSeparator == '\\' {
+		t.Skip("Unix unlink-and-recreate inode identity test")
+	}
+	tmpDir := t.TempDir()
+	lockPath := filepath.Join(tmpDir, "recreated.lock")
+
+	l1, err := lock.Acquire(lockPath)
+	if err != nil {
+		t.Fatalf("first Acquire failed: %v", err)
+	}
+
+	// Simulate external removal and recreation by a second holder.
+	if err := os.Remove(lockPath); err != nil {
+		t.Fatalf("external Remove failed: %v", err)
+	}
+	l2, err := lock.Acquire(lockPath)
+	if err != nil {
+		t.Fatalf("second Acquire failed: %v", err)
+	}
+	defer func() { _ = l2.Release() }()
+
+	if err := l1.Release(); err != nil {
+		t.Fatalf("first Release failed: %v", err)
+	}
+
+	// l2's recreated lockfile must still exist at lockPath.
+	if _, err := os.Stat(lockPath); err != nil {
+		t.Fatalf("l1.Release() unlinked l2's recreated lockfile: %v", err)
+	}
+}

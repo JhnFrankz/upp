@@ -14,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/JhnFrankz/upp/internal/adapters"
 	"github.com/JhnFrankz/upp/internal/adapters/official"
 	"github.com/JhnFrankz/upp/internal/catalog"
 	"github.com/JhnFrankz/upp/internal/config"
@@ -188,21 +189,27 @@ func runInit(ctx context.Context, gf *GlobalFlags, deps initDeps) error {
 		return err
 	}
 
+	detectedSet, skippedReasons := applyInitOwnershipClosure(p.OS, platformAdapters, present)
+
 	detected := make([]string, 0, len(platformAdapters))
-	for i, a := range platformAdapters {
-		if present[i] {
-			info := a.Info()
+	for _, a := range platformAdapters {
+		info := a.Info()
+		if detectedSet[info.ID] {
 			detected = append(detected, info.ID)
 			r.InitDetected(info.Name)
 		}
 	}
 
+	errOut := deps.errOut
+	if errOut == nil {
+		errOut = os.Stderr
+	}
+	errRenderer := output.NewRenderer(errOut, gf.Quiet)
+	for _, reason := range skippedReasons {
+		errRenderer.Warning(reason)
+	}
 	if len(detected) == 0 {
-		errOut := deps.errOut
-		if errOut == nil {
-			errOut = os.Stderr
-		}
-		output.NewRenderer(errOut, gf.Quiet).Warning("No supported tools detected.")
+		errRenderer.Warning("No supported tools detected.")
 	}
 
 	// First-run state comes from explicit file existence (D5) — never from
@@ -243,10 +250,6 @@ func runInit(ctx context.Context, gf *GlobalFlags, deps initDeps) error {
 	cfg := config.DefaultConfig()
 	names := catalog.ToolNamesForPlatform(p.OS)
 	cfg.Tools = make(map[string]config.ToolConfig, len(names))
-	detectedSet := make(map[string]bool, len(detected))
-	for _, id := range detected {
-		detectedSet[id] = true
-	}
 	for _, name := range names {
 		cfg.Tools[name] = config.ToolConfig{Enabled: detectedSet[name]}
 	}
@@ -261,4 +264,44 @@ func runInit(ctx context.Context, gf *GlobalFlags, deps initDeps) error {
 	path, _ := config.ConfigPath()
 	r.InitConfigGenerated(path)
 	return nil
+}
+
+// applyInitOwnershipClosure builds the enabled map for detected tools and
+// disables any official delegated tool whose owning manager on osName was not
+// detected, preventing `upp init` from writing a config that fails closed with
+// disabledManagerAdapter on the very next command.
+func applyInitOwnershipClosure(osName string, platformAdapters []adapters.Adapter, present []bool) (map[string]bool, []string) {
+	detectedSet := make(map[string]bool, len(platformAdapters))
+	for i, a := range platformAdapters {
+		if present[i] {
+			detectedSet[a.Info().ID] = true
+		}
+	}
+	canonOS := osName
+	if norm, err := platform.NormalizeOS(osName); err == nil {
+		canonOS = norm
+	}
+
+	var skipped []string
+	for i, a := range platformAdapters {
+		if !present[i] {
+			continue
+		}
+		info := a.Info()
+		mgrID := info.Manager[osName]
+		if mgrID == "" {
+			mgrID = info.Manager[canonOS]
+		}
+		if mgrID == "" && canonOS == platform.OSMacOS {
+			mgrID = info.Manager["darwin"]
+		}
+		if mgrID != "" && !detectedSet[mgrID] {
+			detectedSet[info.ID] = false
+			skipped = append(skipped, fmt.Sprintf(
+				"Skipping %s: detected on PATH, but owning manager %q was not detected (define [custom.%s] to manage standalone)",
+				info.Name, mgrID, info.ID,
+			))
+		}
+	}
+	return detectedSet, skipped
 }
