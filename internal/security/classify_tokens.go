@@ -18,16 +18,11 @@ type commandSubexpr struct {
 	isBacktick bool
 }
 
-// splitShellSegments splits a shell command into segments on unquoted
+// splitShellSegmentsDepth splits a shell command into segments on unquoted
 // separators while preserving quotes and backslash escapes so downstream
 // tokenizers can inspect both raw and unquoted forms. It also recursively
 // extracts command substitutions (`...` and double-quoted $(...)) outside
 // single quotes up to a bounded depth.
-func splitShellSegments(cmd string) []shellSegment {
-	segs, _ := splitShellSegmentsDepth(cmd, 0)
-	return segs
-}
-
 func splitShellSegmentsDepth(cmd string, depth int) (segs []shellSegment, suspicious bool) {
 	if depth > 4 {
 		return nil, true
@@ -981,7 +976,7 @@ func isAttachedShellPayload(s string) bool {
 	}
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') {
 			return true
 		}
 	}
