@@ -74,7 +74,7 @@ Given an owned tool (`gh`, `docker`, `go`, or custom tool declaring `manager`) a
 
 The application engine MUST centralize custom tool manager binding, owner resolution, and effective update policy inheritance within `internal/engine`.
 
-1. **Custom Tool Manager Binding**: During `engine.Resolve`, when a configured custom tool declares an owning manager (`custom.Manager != ""`), the engine MUST look up the declared manager name among platform official adapters. If a matching official adapter exists and declares `KindManager`, the engine MUST bind the manager adapter as the custom tool's owner (`managerArgs`) and pass the configured `custom.Package` (defaulting to tool ID). If no match exists or the adapter does not declare `KindManager`, the custom tool MUST resolve as standalone.
+1. **Custom Tool Manager Binding**: During `engine.Resolve`, when a configured custom tool declares an owning manager (`custom.Manager != ""`), the engine MUST look up the declared manager name among active platform official adapters. If a matching official adapter exists and declares `KindManager`, the engine MUST bind the manager adapter as the custom tool's owner (`managerArgs`) and pass the configured `custom.Package` (defaulting to tool ID). If `custom.Manager` is a known catalog manager (`catalog.IsManager`) that is disabled in configuration or unavailable on the host platform, the resolver MUST fail closed via an unavailable-manager adapter (never falling back to raw custom execution). Only unrecognized manager names MUST resolve as standalone with a warning.
 2. **Effective Policy Inheritance**: During `engine.Plan`, for every owned tool (official or custom) that resolves to an owning manager on the host platform, the engine MUST apply the owning manager's `UpdatePolicy` to govern update planning:
    - If the owning manager declares `PolicyGated`, the owned tool MUST be planned for update (`Updates`) only when its check reported `UpdateAvailable == true`; otherwise it MUST be categorized as `Current`.
    - If the owning manager declares `PolicyAlwaysUpdate`, the owned tool MUST be planned for update (`Updates`) unconditionally.
@@ -84,7 +84,8 @@ The application engine MUST centralize custom tool manager binding, owner resolu
 | Scenario | GIVEN | WHEN | THEN |
 |----------|-------|------|------|
 | Custom tool manager bound in Resolve | Custom tool with `manager = "brew"` on macOS | `engine.Resolve(Filter{})` | `brew` manager adapter bound to custom tool as owner |
-| Custom tool unknown manager in Resolve | Custom tool with `manager = "unknown"` | `engine.Resolve(Filter{})` | Custom tool resolves as standalone |
+| Custom tool disabled/off-platform known manager | Custom tool with `manager = "brew"` on Windows or disabled `manager = "apt"` on Linux | `engine.Resolve(Filter{})` | Fails closed via unavailable-manager adapter; never falls back to raw custom command |
+| Custom tool unknown manager in Resolve | Custom tool with `manager = "unknown"` | `engine.Resolve(Filter{})` | Custom tool resolves as standalone with a warning |
 | Custom tool package bound in Resolve | Custom tool with `manager = "brew"` and `package = "ripgrep"` | `engine.Resolve(Filter{})` | `custom.Package()` equals `"ripgrep"` on resolved adapter |
 | Owned tool inherits Gated policy in Plan | `gh` owned by `apt` (`PolicyGated`) on Linux with candidate available | `engine.Plan(outcomes, Filter{})` | `gh` planned for update in `UpdatePlan.Updates` |
 | Owned tool inherits Gated policy current | `gh` owned by `apt` (`PolicyGated`) on Linux with candidate current | `engine.Plan(outcomes, Filter{})` | `gh` categorized into `UpdatePlan.Current` |

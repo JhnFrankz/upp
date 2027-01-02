@@ -15,6 +15,7 @@ import (
 
 var (
 	currentExecutableFn = os.Executable
+	removeFileFn        = os.Remove
 	spawnCleanupFn      = spawnWindowsDeferredDelete
 )
 
@@ -24,7 +25,7 @@ var (
 // path is freed immediately, then spawns an unprivileged detached cleanup
 // helper to delete the renamed file after this process exits.
 func RemoveBinary(path string) error {
-	err := os.Remove(path)
+	err := removeFileFn(path)
 	if err == nil {
 		return nil
 	}
@@ -62,11 +63,7 @@ func isRunningExecutable(path string) bool {
 	return filepath.Clean(self) == filepath.Clean(path)
 }
 
-func spawnWindowsDeferredDelete(renamed string) error {
-	cmdExe := "cmd.exe"
-	if sysRoot := os.Getenv("SystemRoot"); sysRoot != "" {
-		cmdExe = filepath.Join(sysRoot, "System32", "cmd.exe")
-	}
+func buildWindowsDeferredDeleteCmd(cmdExe, renamed string) *exec.Cmd {
 	cmd := exec.Command(cmdExe)
 	cmd.Env = append(os.Environ(), "UPP_DELETE_TARGET="+renamed)
 	cmd.SysProcAttr = &syscall.SysProcAttr{
@@ -77,5 +74,13 @@ func spawnWindowsDeferredDelete(renamed string) error {
 		// to 10 times (~1s apart) while this process finishes exiting.
 		CmdLine: fmt.Sprintf(`"%s" /C "for /L %%i in (1,1,10) do (del /f /q "%%UPP_DELETE_TARGET%%" >nul 2>&1 & if not exist "%%UPP_DELETE_TARGET%%" (exit /b 0) else (ping -n 2 127.0.0.1 >nul))"`, cmdExe),
 	}
-	return cmd.Start()
+	return cmd
+}
+
+func spawnWindowsDeferredDelete(renamed string) error {
+	cmdExe := "cmd.exe"
+	if sysRoot := os.Getenv("SystemRoot"); sysRoot != "" {
+		cmdExe = filepath.Join(sysRoot, "System32", "cmd.exe")
+	}
+	return buildWindowsDeferredDeleteCmd(cmdExe, renamed).Start()
 }

@@ -2320,7 +2320,7 @@ func TestRunUpdate_CustomManagerDelegatedGate(t *testing.T) {
 	newDelegated := func(t *testing.T) (*fakeUpdateAdapter, adapters.Adapter) {
 		t.Helper()
 		mgr := fakeManagerRow("pacman", "sudo pacman -S --noconfirm pacman", "sudo pacman -S --noconfirm <pkg>", []string{"sudo"}, adapters.PolicyAlwaysUpdate)
-		custom, err := adapters.NewCustomAdapter("mytool", "echo update", "", true, mgr)
+		custom, err := adapters.NewCustomAdapter("mytool", "go version", "", true, mgr)
 		if err != nil {
 			t.Fatalf("NewCustomAdapter error: %v", err)
 		}
