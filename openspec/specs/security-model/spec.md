@@ -59,7 +59,7 @@ Users MUST be able to mark custom tools as `trusted = true` in config to reduce 
 
 | Risk Level | `trusted = false` | `trusted = true` |
 |------------|-------------------|------------------|
-| Low (non-destructive, no privileges) | Proceeds with info | Proceeds silently |
+| Low (non-destructive, no privileges) | Proceeds with info | Proceeds with info |
 | Medium (may modify system state) | Confirmation required | Proceeds with info |
 | High (destructive, privileged, network to untrusted) | Confirmation required | Confirmation required |
 

@@ -77,7 +77,7 @@ Discovery MUST proceed as follows:
 1. The engine MUST enumerate built-in official adapters for the platform identified by `osName`.
 2. The engine MUST enumerate custom adapters configured in `cfg.Custom`.
 3. If a tool is explicitly disabled in configuration (`cfg.Tools[id].Enabled == false`), the engine MUST exclude that adapter from resolution.
-4. For custom adapters declaring an owning manager (`custom.Manager != ""`), the engine MUST check if the declared manager exists as a platform official adapter declaring `KindManager`. If valid, the engine MUST bind the manager adapter as the custom adapter's owner. If invalid or not declaring `KindManager`, the custom adapter MUST remain standalone.
+4. For custom adapters declaring an owning manager (`custom.Manager != ""`), the engine MUST check if the declared manager exists as an active platform official adapter declaring `KindManager`. If valid, the engine MUST bind the manager adapter as the custom adapter's owner. If `custom.Manager` names a known catalog manager (`catalog.IsManager`) that is disabled in configuration or unavailable on the host platform, resolution MUST fail closed via an unavailable-manager adapter (never falling back to raw custom command execution). Only unrecognized manager names MUST remain standalone with a warning.
 5. If `filter.Only` is non-empty, the engine MUST retain only adapters matching the filter list (case-insensitively by tool ID).
 
 `Resolve` MUST return the filtered slice of adapters in deterministic canonical discovery order.
@@ -87,7 +87,8 @@ Discovery MUST proceed as follows:
 | Official platform discovery | Linux host with default config | `Resolve(Filter{})` | Returns Linux official adapters in canonical order |
 | Configured tool disabled | Config sets `tools.gh.enabled = false` | `Resolve(Filter{})` | `gh` adapter is excluded from resolved list |
 | Custom tool manager binding | Custom tool configured with `manager = "apt"` on Linux | `Resolve(Filter{})` | `apt` official manager adapter bound as owner to custom adapter |
-| Custom tool invalid manager | Custom tool configured with `manager = "invalid"` | `Resolve(Filter{})` | Custom adapter resolved as standalone without error |
+| Custom tool disabled/off-platform known manager | Custom tool configured with `manager = "brew"` on Windows or disabled `manager = "apt"` on Linux | `Resolve(Filter{})` | Fails closed via unavailable-manager adapter; never runs raw custom command |
+| Custom tool invalid manager | Custom tool configured with `manager = "invalid"` | `Resolve(Filter{})` | Custom adapter resolved as standalone with a warning |
 | Tool filter applied | Filter specifies `Only: ["brew", "npm"]` | `Resolve(Filter{Only: []string{"brew", "npm"}})` | Returns only `brew` and `npm` adapters |
 | Case-insensitive filter | Filter specifies `Only: ["BREW"]` | `Resolve(Filter{Only: []string{"BREW"}})` | Returns `brew` adapter |
 
