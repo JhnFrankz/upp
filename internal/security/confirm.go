@@ -163,6 +163,7 @@ func promptUser(cfg ConfirmConfig) ConfirmDecision {
 type promptReaderEntry struct {
 	source  io.Reader
 	br      *bufio.Reader
+	active  int           // refcount of callers currently holding or awaiting entry (under promptReaderMu)
 	turn    chan struct{} // buffered(1): serializes active callers on the same reader
 	pending chan string   // non-nil while an in-flight read (including from a canceled caller) is active
 }
@@ -181,19 +182,20 @@ func sameReader(a, b io.Reader) bool {
 	return a == b
 }
 
-func getPromptEntry(reader io.Reader, maxBytes int) *promptReaderEntry {
+func acquirePromptEntry(reader io.Reader, maxBytes int) *promptReaderEntry {
 	promptReaderMu.Lock()
 	defer promptReaderMu.Unlock()
 
 	for _, e := range promptEntries {
 		if sameReader(e.source, reader) {
+			e.active++
 			return e
 		}
 	}
 	if len(promptEntries) > 16 {
 		kept := promptEntries[:0]
 		for _, e := range promptEntries {
-			if e.pending != nil || len(e.turn) > 0 {
+			if e.active > 0 || e.pending != nil || len(e.turn) > 0 || (e.br != nil && e.br.Buffered() > 0) {
 				kept = append(kept, e)
 			}
 		}
@@ -201,6 +203,7 @@ func getPromptEntry(reader io.Reader, maxBytes int) *promptReaderEntry {
 	}
 	e := &promptReaderEntry{
 		source: reader,
+		active: 1,
 		turn:   make(chan struct{}, 1),
 	}
 	if _, ok := reader.(io.ByteReader); !ok {
@@ -208,6 +211,12 @@ func getPromptEntry(reader io.Reader, maxBytes int) *promptReaderEntry {
 	}
 	promptEntries = append(promptEntries, e)
 	return e
+}
+
+func releasePromptEntry(entry *promptReaderEntry) {
+	promptReaderMu.Lock()
+	entry.active--
+	promptReaderMu.Unlock()
 }
 
 func acquirePromptLineChan(entry *promptReaderEntry, maxBytes int) chan string {
@@ -241,7 +250,8 @@ func readPromptLineCtx(ctx context.Context, reader io.Reader, maxBytes int) (str
 	if ctx != nil && ctx.Err() != nil {
 		return "", false
 	}
-	entry := getPromptEntry(reader, maxBytes)
+	entry := acquirePromptEntry(reader, maxBytes)
+	defer releasePromptEntry(entry)
 	if ctx != nil {
 		select {
 		case <-ctx.Done():

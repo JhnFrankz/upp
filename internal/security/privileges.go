@@ -2,7 +2,6 @@ package security
 
 import (
 	"regexp"
-	"strings"
 	"sync"
 
 	"github.com/JhnFrankz/upp/internal/platform"
@@ -119,19 +118,18 @@ func DetectPrivileges(cmd string) []string {
 		privs = append(privs, "admin")
 	}
 
-	// Tokenized pass catches quote-split escalators (e.g. s'u'do), backslash
-	// escapes (\su, s\udo), and inline shell/env payloads (sh -c "su -c id",
-	// bash -lc "sudo id", powershell -command "su -c id", env --split-string=...).
-	if strings.ContainsAny(cmd, `'"\-/`) {
-		seen := make(map[string]bool, len(privs))
-		for _, p := range privs {
+	// Always run the normalized tokenized pass so wrapper-prefixed escalators
+	// (nice su, timeout 10 su, nohup su, time su, etc.), quote-split names,
+	// backslash escapes, and inline shell/env payloads share a single source
+	// of truth with ClassifyCommand.
+	seen := make(map[string]bool, len(privs))
+	for _, p := range privs {
+		seen[p] = true
+	}
+	for _, p := range extractInlinePrivileges(cmd, 0) {
+		if !seen[p] {
 			seen[p] = true
-		}
-		for _, p := range extractInlinePrivileges(cmd, 0) {
-			if !seen[p] {
-				seen[p] = true
-				privs = append(privs, p)
-			}
+			privs = append(privs, p)
 		}
 	}
 	return privs

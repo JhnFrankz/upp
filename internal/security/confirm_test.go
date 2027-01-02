@@ -646,3 +646,49 @@ func TestConfirmAction_ConcurrentNilContextDoesNotDeadlock(t *testing.T) {
 	}
 	t.Fatalf("unexpected concurrent decisions: got1=%v got2=%v (want one Proceed and one Deny)", got1, got2)
 }
+
+func TestConfirmAction_EvictionPreservesBufferedLinesAndActiveReaders(t *testing.T) {
+	// Register a non-ByteReader with two buffered lines, read only the first
+	// line so the second remains in entry.br's internal buffer.
+	primary := &readerOnly{r: strings.NewReader("n\ny\n")}
+	first := ConfirmAction(ConfirmConfig{
+		Context:    context.Background(),
+		ToolName:   "primary-1",
+		TrustLevel: TrustCustomUntrusted,
+		RiskLevel:  RiskHigh,
+		Command:    "sudo primary",
+		Reader:     primary,
+		Writer:     io.Discard,
+	})
+	if first != ConfirmDeny {
+		t.Fatalf("first read = %v, want ConfirmDeny", first)
+	}
+
+	// Register >16 other readers to trigger promptEntries pruning.
+	for i := 0; i < 20; i++ {
+		r := &readerOnly{r: strings.NewReader("n\n")}
+		_ = ConfirmAction(ConfirmConfig{
+			Context:    context.Background(),
+			ToolName:   "filler",
+			TrustLevel: TrustCustomUntrusted,
+			RiskLevel:  RiskHigh,
+			Command:    "sudo filler",
+			Reader:     r,
+			Writer:     io.Discard,
+		})
+	}
+
+	// The buffered second line ("y\n") on primary must NOT have been dropped.
+	second := ConfirmAction(ConfirmConfig{
+		Context:    context.Background(),
+		ToolName:   "primary-2",
+		TrustLevel: TrustCustomUntrusted,
+		RiskLevel:  RiskHigh,
+		Command:    "sudo primary",
+		Reader:     primary,
+		Writer:     io.Discard,
+	})
+	if second != ConfirmProceed {
+		t.Fatalf("second read after >16-reader eviction = %v, want ConfirmProceed (buffered line was dropped)", second)
+	}
+}

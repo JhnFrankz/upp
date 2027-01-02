@@ -167,24 +167,31 @@ func hasDestructiveOrWrapperCommand(cmd string, depth int) bool {
 	if depth > 4 || cmd == "" {
 		return false
 	}
-	for _, seg := range splitShellSegments(cmd) {
+	segs, suspicious := splitShellSegmentsDepth(cmd, 0)
+	if suspicious {
+		return true
+	}
+	for _, seg := range segs {
 		if hasObfuscatedSensitiveToken(seg.raw) {
 			return true
 		}
-		idx, payloads := skipCommandPrefixes(seg.tokens)
-		if idx < len(seg.tokens) {
-			base := normalizedCmdBase(seg.tokens[idx])
-			if base == "eval" {
+		res := parseCommandPrefix(seg.tokens)
+		if res.suspicious {
+			return true
+		}
+		if len(res.tokens) > 0 {
+			base := normalizedCmdBase(res.tokens[0])
+			if base == "eval" || isPrivilegeEscalatorBase(base) {
 				return true
 			}
-			if isShell, _ := isShellOrInterpreterExec(seg.tokens, idx); isShell {
+			if isShell, _ := isShellOrInterpreterExec(res.tokens, 0); isShell {
 				return true
 			}
-			if hasDestructiveTokenizedCommand(seg.tokens, idx) {
+			if hasDestructiveTokenizedCommand(res.tokens, 0) {
 				return true
 			}
 		}
-		for _, payload := range payloads {
+		for _, payload := range res.payloads {
 			if ClassifyCommand(payload) == RiskHigh || hasDestructiveOrWrapperCommand(payload, depth+1) {
 				return true
 			}
@@ -374,12 +381,24 @@ func hasPipeToShell(cmd string) bool {
 		if getRePipeShell().MatchString(right) {
 			return true
 		}
-		// Fallback tokenized check catches inline quote-splitting or arbitrary wrapper flags.
+		// Fallback tokenized check catches inline quote-splitting, leading
+		// redirections, env -S reconstitution, and wrapper options (fail-closed).
 		trimmed := strings.TrimLeft(right, "({ \t")
 		if tokens := platform.TokenizeShellCommand(trimmed); len(tokens) > 0 {
-			idx, _ := skipCommandPrefixes(tokens)
-			if idx < len(tokens) && isShellInterpreterBase(normalizedCmdBase(tokens[idx])) {
+			res := parseCommandPrefix(tokens)
+			if res.suspicious {
 				return true
+			}
+			if len(res.tokens) > 0 && isShellInterpreterBase(normalizedCmdBase(res.tokens[0])) {
+				return true
+			}
+			for _, payload := range res.payloads {
+				if pTokens := platform.TokenizeShellCommand(payload); len(pTokens) > 0 {
+					pRes := parseCommandPrefix(pTokens)
+					if pRes.suspicious || (len(pRes.tokens) > 0 && isShellInterpreterBase(normalizedCmdBase(pRes.tokens[0]))) {
+						return true
+					}
+				}
 			}
 		}
 	}
