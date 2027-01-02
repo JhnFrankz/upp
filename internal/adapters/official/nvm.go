@@ -17,47 +17,48 @@ type NVMAdapter struct{}
 
 func (a *NVMAdapter) Name() string { return "nvm" }
 
-func resolveNVMSh() string {
-	if dir := os.Getenv("NVM_DIR"); dir != "" {
-		p := filepath.Join(dir, "nvm.sh")
-		if _, err := os.Stat(p); err == nil {
-			return p
+func resolveNVMDir() (dir string, isFallback bool) {
+	envDir := os.Getenv("NVM_DIR")
+	if envDir != "" {
+		if _, err := os.Stat(filepath.Join(envDir, "nvm.sh")); err == nil {
+			return envDir, false
 		}
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
+		return "", false
+	}
+	fallbackDir := filepath.Join(home, ".nvm")
+	if _, err := os.Stat(filepath.Join(fallbackDir, "nvm.sh")); err == nil {
+		return fallbackDir, envDir != ""
+	}
+	return "", false
+}
+
+func resolveNVMSh() string {
+	dir, _ := resolveNVMDir()
+	if dir == "" {
 		return ""
 	}
-	p := filepath.Join(home, ".nvm", "nvm.sh")
-	if _, err := os.Stat(p); err == nil {
-		return p
-	}
-	return ""
+	return filepath.Join(dir, "nvm.sh")
 }
 
 func shellSingleQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-func nvmSourceExpr() string {
-	dir := os.Getenv("NVM_DIR")
-	if dir != "" {
-		if _, err := os.Stat(filepath.Join(dir, "nvm.sh")); err == nil {
-			return `"${NVM_DIR:-$HOME/.nvm}/nvm.sh"`
-		}
-		// NVM_DIR is set but stale/missing nvm.sh — resolve ~/.nvm/nvm.sh in Go.
-		if home, err := os.UserHomeDir(); err == nil {
-			p := filepath.Join(home, ".nvm", "nvm.sh")
-			if _, err := os.Stat(p); err == nil {
-				return `"` + strings.ReplaceAll(strings.ReplaceAll(p, `\`, `\\`), `"`, `\"`) + `"`
-			}
-		}
+// nvmSourcePrefix returns the shell command prefix to load nvm.sh. When
+// NVM_DIR is set to a stale path and we fell back to ~/.nvm, it explicitly
+// exports the resolved NVM_DIR so nvm.sh does not keep using the stale path.
+func nvmSourcePrefix() string {
+	if dir, isFallback := resolveNVMDir(); isFallback {
+		return fmt.Sprintf(`export NVM_DIR=%s && source "$NVM_DIR/nvm.sh"`, shellSingleQuote(dir))
 	}
-	return `"${NVM_DIR:-$HOME/.nvm}/nvm.sh"`
+	return `source "${NVM_DIR:-$HOME/.nvm}/nvm.sh"`
 }
 
 func nvmShellCmd(action string) string {
-	return fmt.Sprintf("bash -c %s", shellSingleQuote(fmt.Sprintf("source %s >/dev/null 2>&1 && %s", nvmSourceExpr(), action)))
+	return fmt.Sprintf("bash -c %s", shellSingleQuote(fmt.Sprintf("%s >/dev/null 2>&1 && %s", nvmSourcePrefix(), action)))
 }
 
 func (a *NVMAdapter) Detect() bool {
@@ -112,7 +113,7 @@ func (a *NVMAdapter) Check(ctx context.Context) (adapters.UpdateInfo, error) {
 		return adapters.UpdateInfo{}, fmt.Errorf("%w: nvm is not installed", adapters.ErrNotInstalled)
 	}
 
-	cmd := fmt.Sprintf("bash -o pipefail -c %s", shellSingleQuote(fmt.Sprintf("source %s >/dev/null 2>&1 && printf \"CUR=%%s\\n\" \"$(nvm current)\" && nvm ls-remote --lts", nvmSourceExpr())))
+	cmd := fmt.Sprintf("bash -o pipefail -c %s", shellSingleQuote(fmt.Sprintf("%s >/dev/null 2>&1 && printf \"CUR=%%s\\n\" \"$(nvm current)\" && nvm ls-remote --lts", nvmSourcePrefix())))
 	stdout, err := shellOutputErrCheck(ctx, cmd, "nvm")
 	if err != nil {
 		return adapters.UpdateInfo{}, err

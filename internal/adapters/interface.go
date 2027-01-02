@@ -103,9 +103,10 @@ type PackageUpdater interface {
 
 // UpdateInfo holds version information returned by Check().
 type UpdateInfo struct {
-	CurrentVersion  string
-	LatestVersion   string
-	UpdateAvailable bool
+	CurrentVersion   string
+	LatestVersion    string
+	UpdateAvailable  bool
+	OwnerUnavailable bool // true when an owned tool's manager is enabled in config but absent on PATH
 }
 
 // Result holds the outcome of an Update() call.

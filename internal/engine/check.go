@@ -92,22 +92,24 @@ func safeCheck(ctx context.Context, a adapters.Adapter) (oc CheckOutcome) {
 
 	if updateInfo.UpdateAvailable {
 		return CheckOutcome{
-			ToolID:          toolID,
-			ToolName:        toolName,
-			Status:          StatusAvailable,
-			CurrentVersion:  updateInfo.CurrentVersion,
-			LatestVersion:   updateInfo.LatestVersion,
-			UpdateAvailable: true,
+			ToolID:           toolID,
+			ToolName:         toolName,
+			Status:           StatusAvailable,
+			CurrentVersion:   updateInfo.CurrentVersion,
+			LatestVersion:    updateInfo.LatestVersion,
+			UpdateAvailable:  true,
+			OwnerUnavailable: updateInfo.OwnerUnavailable,
 		}
 	}
 
 	return CheckOutcome{
-		ToolID:          toolID,
-		ToolName:        toolName,
-		Status:          StatusCurrent,
-		CurrentVersion:  updateInfo.CurrentVersion,
-		LatestVersion:   updateInfo.LatestVersion,
-		UpdateAvailable: false,
+		ToolID:           toolID,
+		ToolName:         toolName,
+		Status:           StatusCurrent,
+		CurrentVersion:   updateInfo.CurrentVersion,
+		LatestVersion:    updateInfo.LatestVersion,
+		UpdateAvailable:  false,
+		OwnerUnavailable: updateInfo.OwnerUnavailable,
 	}
 }
 
@@ -247,13 +249,15 @@ func (e *Engine) Check(ctx context.Context, adapterList []adapters.Adapter, onPr
 				continue
 			}
 			merged[id] = cachedOutcome{
-				ToolID:          oc.ToolID,
-				ToolName:        oc.ToolName,
-				Status:          oc.Status,
-				CurrentVersion:  oc.CurrentVersion,
-				LatestVersion:   oc.LatestVersion,
-				UpdateAvailable: oc.UpdateAvailable,
-				CheckedAt:       now,
+				ToolID:           oc.ToolID,
+				ToolName:         oc.ToolName,
+				Status:           oc.Status,
+				CurrentVersion:   oc.CurrentVersion,
+				LatestVersion:    oc.LatestVersion,
+				UpdateAvailable:  oc.UpdateAvailable,
+				OwnerUnavailable: oc.OwnerUnavailable,
+				StartedAt:        checkStartedAt,
+				CheckedAt:        now,
 			}
 			updated = true
 		}

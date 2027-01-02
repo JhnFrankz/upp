@@ -1515,3 +1515,44 @@ func TestPlan_DoesNotScheduleOwnedToolWhenAlwaysUpdateManagerIsSkipped(t *testin
 		t.Errorf("plan.Skipped = %+v, want [brew]", plan.Skipped)
 	}
 }
+
+func TestPlan_OnlyOwnedToolWithOwnerUnavailableNotScheduled(t *testing.T) {
+	brew := official.AdapterByName("brew")
+	gh := official.AdapterByName("gh")
+	customBrew, err := adapters.NewCustomAdapterWithPackage("my-brew-tool", "my-brew-tool update", "", "my-brew-tool", true, brew)
+	if err != nil {
+		t.Fatalf("failed to create custom adapter: %v", err)
+	}
+
+	// Simulate `--only gh` / `--only my-brew-tool`: brew is enabled in
+	// allAdapters, absent on PATH, and NOT present in outcomes.
+	eng := New(&config.Config{}, platform.OSMacOS, WithAdapters([]adapters.Adapter{brew, gh, customBrew}))
+	outcomes := []CheckOutcome{
+		{
+			ToolID:           "gh",
+			ToolName:         "GitHub CLI",
+			Status:           StatusCurrent,
+			CurrentVersion:   "2.45.0",
+			LatestVersion:    "2.45.0",
+			UpdateAvailable:  false,
+			OwnerUnavailable: true,
+		},
+		{
+			ToolID:           "my-brew-tool",
+			ToolName:         "my-brew-tool",
+			Status:           StatusCurrent,
+			OwnerUnavailable: true,
+		},
+	}
+
+	plan, err := eng.Plan(outcomes, Filter{})
+	if err != nil {
+		t.Fatalf("Plan error: %v", err)
+	}
+	if len(plan.Updates) != 0 {
+		t.Errorf("plan.Updates = %+v, want 0 when OwnerUnavailable is true (even without manager in outcomes)", plan.Updates)
+	}
+	if len(plan.Current) != 2 {
+		t.Errorf("len(plan.Current) = %d, want 2", len(plan.Current))
+	}
+}
