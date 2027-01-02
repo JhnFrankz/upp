@@ -3,8 +3,13 @@ package adapters
 import (
 	"context"
 	"errors"
+	"runtime"
 	"slices"
+	"strings"
 	"testing"
+	"time"
+
+	"golang.org/x/term"
 )
 
 func TestPrepareSudoArgs(t *testing.T) {
@@ -187,5 +192,103 @@ func TestPrepareSudoArgsForOSCtx_TimestampTimeoutZero(t *testing.T) {
 	}
 	if stdout == "" {
 		t.Errorf("ExecArgsInteractiveTTYForOS(go version) returned empty stdout")
+	}
+}
+
+func TestEnsureSudoAuthForOS_CanceledDuringCachedCheckDoesNotPoisonFlag(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	restore := SetSudoTestSeams(func() bool { return true }, func(context.Context) error { return nil })
+	defer restore()
+
+	origCached := sudoCachedCheckFn
+	defer func() { sudoCachedCheckFn = origCached }()
+	sudoCachedCheckFn = func(context.Context) error {
+		cancel()
+		return context.Canceled
+	}
+
+	err := EnsureSudoAuthForOS(ctx, "linux")
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("EnsureSudoAuthForOS() err = %v, want context.Canceled", err)
+	}
+	if sudoNoCacheTTY.Load() {
+		t.Fatal("sudoNoCacheTTY must remain false when sudoCachedCheckFn fails due to ctx cancellation")
+	}
+}
+
+func TestExecShellWithTimeoutForOS_InteractiveSudoTTYAndPreAuth(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix shell foreground TTY test")
+	}
+
+	authCalls := 0
+	restore := SetSudoTestSeams(func() bool { return true }, func(context.Context) error {
+		authCalls++
+		return nil
+	})
+	defer restore()
+
+	origCached := sudoCachedCheckFn
+	origGetState := termGetStateFn
+	origRestore := termRestoreFn
+	defer func() {
+		sudoCachedCheckFn = origCached
+		termGetStateFn = origGetState
+		termRestoreFn = origRestore
+	}()
+
+	sudoCachedCheckFn = func(context.Context) error { return errors.New("a password is required") }
+	restored := false
+	fakeState := &term.State{}
+	termGetStateFn = func(int) (*term.State, error) { return fakeState, nil }
+	termRestoreFn = func(_ int, s *term.State) error {
+		if s == fakeState {
+			restored = true
+		}
+		return nil
+	}
+
+	// Pre-authed context must not invoke sudoInteractiveAuthFn a second time.
+	sudoNoCacheTTY.Store(true)
+	preCtx := WithSudoPreAuthed(context.Background())
+	if !IsSudoPreAuthed(preCtx) {
+		t.Fatal("IsSudoPreAuthed(WithSudoPreAuthed(ctx)) = false, want true")
+	}
+	if IsSudoPreAuthed(context.Background()) {
+		t.Fatal("IsSudoPreAuthed(background) = true, want false")
+	}
+
+	stdout, _, err := ExecShellWithTimeoutForOS(preCtx, "linux", "true sudo", 5_000_000_000, true)
+	if err != nil {
+		t.Fatalf("ExecShellWithTimeoutForOS(pre-authed interactive sudo) err = %v", err)
+	}
+	_ = stdout
+	if authCalls != 0 {
+		t.Errorf("EnsureSudoAuthForOS ran %d times on pre-authed ctx, want 0", authCalls)
+	}
+	if !restored {
+		t.Error("expected termRestoreFn to restore terminal state after foreground TTY command")
+	}
+
+	// Cancel during foreground TTY command must send os.Interrupt (not SIGKILL)
+	// and still restore terminal state.
+	restored = false
+	cancelCtx, cancel := context.WithCancel(context.Background())
+	go func() {
+		// Give sh a moment to install its SIGINT trap before canceling.
+		<-time.After(100 * time.Millisecond)
+		cancel()
+	}()
+	// Using `sleep 10 & wait $!` lets POSIX sh execute the INT trap
+	// immediately when SIGINT is delivered to sh.
+	out, _, err := ExecShellInteractiveTTYForOS(cancelCtx, "linux", "trap 'echo CAUGHT_INT; exit 42' INT; sleep 10 & wait $!", 5_000_000_000)
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("ExecShellInteractiveTTYForOS(cancel) err = %v, want context.Canceled", err)
+	}
+	if !strings.Contains(out, "CAUGHT_INT") {
+		t.Errorf("expected foreground cancel to deliver SIGINT (got stdout %q)", out)
+	}
+	if !restored {
+		t.Error("expected termRestoreFn to restore terminal state after cancel")
 	}
 }

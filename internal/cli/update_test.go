@@ -3239,3 +3239,50 @@ func TestRunSequential_FailedCheckRendersErrorAndVerboseStderr(t *testing.T) {
 		t.Fatalf("expected failed check error in dry-run -v output, got:\n%s", out.String())
 	}
 }
+
+type ctxCapturingAdapter struct {
+	*fakeUpdateAdapter
+	onCheck func(context.Context) (adapters.UpdateInfo, error)
+}
+
+func (a *ctxCapturingAdapter) Check(ctx context.Context) (adapters.UpdateInfo, error) {
+	return a.onCheck(ctx)
+}
+
+func TestRunInteractive_SudoPreAuthRunsOnceAndSkipsLiveBoard(t *testing.T) {
+	probeHome(t)
+	authCalls := 0
+	restore := adapters.SetSudoTestSeams(func() bool { return true }, func(context.Context) error {
+		authCalls++
+		return nil
+	})
+	defer restore()
+
+	var sawPreAuthed bool
+	fake := &ctxCapturingAdapter{
+		fakeUpdateAdapter: &fakeUpdateAdapter{
+			name:         "custom-sudo",
+			trust:        security.TrustCustomTrusted,
+			policy:       adapters.PolicyGated,
+			checkCommand: "sudo custom-sudo --version",
+		},
+		onCheck: func(ctx context.Context) (adapters.UpdateInfo, error) {
+			sawPreAuthed = adapters.IsSudoPreAuthed(ctx)
+			return adapters.UpdateInfo{CurrentVersion: "1.0.0", LatestVersion: "1.0.0"}, nil
+		},
+	}
+
+	var out bytes.Buffer
+	r := output.NewRendererForced(&out, false, false, false, false)
+	eng := engine.New(&config.Config{}, "linux", engine.WithAdapters([]adapters.Adapter{fake}))
+	sess := NewUpdateSession(context.Background(), &GlobalFlags{}, &UpdateFlags{}, r, eng, []adapters.Adapter{fake}, "linux", strings.NewReader("y\n"), &out)
+	if err := sess.RunInteractive([]adapters.Adapter{fake}); err != nil {
+		t.Fatalf("RunInteractive() error = %v", err)
+	}
+	if authCalls != 1 {
+		t.Errorf("EnsureSudoAuthForOS ran %d times, want 1", authCalls)
+	}
+	if !sawPreAuthed {
+		t.Error("expected Engine.Check worker ctx to carry WithSudoPreAuthed marker")
+	}
+}

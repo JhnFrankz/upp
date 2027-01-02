@@ -3,7 +3,6 @@ package adapters
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -41,11 +40,25 @@ func defaultShellExecWithTimeout(ctx context.Context, command string, timeout ti
 // ExecShellWithTimeoutForOS runs a command via the platform shell for goos and
 // kills it — including its whole process group on Unix — once timeout expires.
 // When checkSudo is true on Unix and command invokes sudo, EnsureSudoAuthForOS
-// is called before spawning the background process group.
+// is called (unless ctx is already marked via WithSudoPreAuthed) before
+// spawning. On interactive TTY hosts where timestamp_timeout=0 was detected,
+// sudo commands run in the foreground TTY process group so sudo can prompt
+// on /dev/tty instead of hanging on SIGTTOU/SIGTTIN.
 func ExecShellWithTimeoutForOS(ctx context.Context, goos, command string, timeout time.Duration, checkSudo bool) (string, string, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	if goos != "windows" && checkSudo && CommandUsesSudo(command) {
+		if !IsSudoPreAuthed(ctx) {
+			if err := EnsureSudoAuthForOS(ctx, goos); err != nil {
+				return "", "", err
+			}
+		}
+		if NeedsInteractiveSudoTTY(ctx, goos, "sudo") {
+			return ExecShellInteractiveTTYForOS(ctx, goos, command, timeout)
+		}
+	}
+
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -53,11 +66,6 @@ func ExecShellWithTimeoutForOS(ctx context.Context, goos, command string, timeou
 	if goos == "windows" {
 		cmd = exec.CommandContext(ctx, "cmd", "/C", command)
 	} else {
-		if checkSudo && CommandUsesSudo(command) {
-			if err := EnsureSudoAuthForOS(ctx, goos); err != nil {
-				return "", "", err
-			}
-		}
 		cmd = exec.CommandContext(ctx, "sh", "-c", command)
 		// Own process group so the timeout can kill shell grandchildren too.
 		setpgid(cmd)
@@ -70,6 +78,44 @@ func ExecShellWithTimeoutForOS(ctx context.Context, goos, command string, timeou
 // kills it — including its whole process group on Unix — once timeout expires.
 func ExecArgsWithTimeoutForOS(ctx context.Context, goos string, timeout time.Duration, name string, args ...string) (string, string, error) {
 	return ExecArgsWithTimeoutForOSEnv(ctx, goos, timeout, nil, name, args...)
+}
+
+// runForegroundTTYCommand runs cmd in the caller's foreground process group
+// with os.Stdin attached. It snapshots and restores terminal state on exit,
+// and sends os.Interrupt (not SIGKILL) in cmd.Cancel so interactive programs
+// such as sudo can restore TTY echo state cleanly before exiting. Callers must
+// hold sudoAuthMu.
+func runForegroundTTYCommand(ctx context.Context, cmd *exec.Cmd, captureOutput bool) (stdout, stderr string, err error) {
+	var stdoutBuf, stderrBuf bytes.Buffer
+	cmd.Stdin = os.Stdin
+	if captureOutput {
+		cmd.Stdout = &stdoutBuf
+		cmd.Stderr = &stderrBuf
+	} else {
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+	}
+	cmd.WaitDelay = execReapDelay
+
+	if stdinIsTerminalFn() {
+		fd := int(os.Stdin.Fd())
+		if state, stateErr := termGetStateFn(fd); stateErr == nil {
+			defer func() { _ = termRestoreFn(fd, state) }()
+		}
+	}
+
+	cmd.Cancel = func() error {
+		if cmd.Process != nil {
+			return cmd.Process.Signal(os.Interrupt)
+		}
+		return nil
+	}
+
+	err = cmd.Run()
+	if err != nil && ctx.Err() != nil {
+		return stdoutBuf.String(), stderrBuf.String(), fmt.Errorf("%w: %v", ctx.Err(), err)
+	}
+	return stdoutBuf.String(), stderrBuf.String(), err
 }
 
 // ExecArgsInteractiveTTYForOS runs an explicit command (no shell) in the
@@ -89,8 +135,27 @@ func ExecArgsInteractiveTTYForOS(ctx context.Context, goos string, timeout time.
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Stdin = os.Stdin
-	return RunCommandWithTimeout(ctx, cmd)
+	return runForegroundTTYCommand(ctx, cmd, true)
+}
+
+// ExecShellInteractiveTTYForOS runs a shell command via `sh -c` in the
+// foreground process group with os.Stdin attached, serialized via sudoAuthMu.
+// Used for custom sudo commands on interactive TTY hosts where
+// timestamp_timeout=0 was detected.
+func ExecShellInteractiveTTYForOS(ctx context.Context, goos, command string, timeout time.Duration) (string, string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	sudoAuthMu.Lock()
+	defer sudoAuthMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return "", "", err
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, "sh", "-c", command)
+	return runForegroundTTYCommand(ctx, cmd, true)
 }
 
 // ExecArgsWithTimeoutForOSEnv runs an explicit command (no shell) with extra
@@ -163,18 +228,7 @@ func RunCommandWithTimeout(ctx context.Context, cmd *exec.Cmd) (stdout, stderr s
 	cmd.Stderr = &stderrBuf
 	cmd.WaitDelay = execReapDelay
 
-	cmd.Cancel = func() error {
-		killProcessGroup(cmd)
-		if cmd.Process != nil {
-			return cmd.Process.Kill()
-		}
-		return nil
-	}
-
-	err = cmd.Run()
-	if errors.Is(err, exec.ErrWaitDelay) {
-		killProcessGroup(cmd)
-	}
+	err = runManagedProcess(ctx, cmd)
 	if err != nil && ctx.Err() != nil {
 		return stdoutBuf.String(), stderrBuf.String(), fmt.Errorf("%w: %v", ctx.Err(), err)
 	}
