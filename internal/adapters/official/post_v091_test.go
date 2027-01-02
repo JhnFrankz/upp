@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -172,15 +173,16 @@ func TestGoCheck_UnmanagedNonLinuxDoesNotScheduleUnsupportedUpdate(t *testing.T)
 
 func TestNVMSourcePrefix_StaleNVMDirExportsFallback(t *testing.T) {
 	home := t.TempDir()
-	nvmDir := home + "/.nvm"
+	nvmDir := filepath.Join(home, ".nvm")
 	if err := os.MkdirAll(nvmDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(nvmDir+"/nvm.sh", []byte("#!/bin/sh\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(nvmDir, "nvm.sh"), []byte("#!/bin/sh\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", home)
-	t.Setenv("NVM_DIR", home+"/stale-missing-nvm")
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("NVM_DIR", filepath.Join(home, "stale-missing-nvm"))
 
 	got := nvmSourcePrefix()
 	want := `export NVM_DIR='` + nvmDir + `' && source "$NVM_DIR/nvm.sh"`
